@@ -18,6 +18,9 @@ class URLBuilder:
     def chats(self, *parts: str) -> str:
         return self.build("chats", *parts)
 
+    def messages(self, *parts: str) -> str:
+        return self.build("messages", *parts)
+
     def files(self, *parts: str) -> str:
         return self.build("files", *parts)
 
