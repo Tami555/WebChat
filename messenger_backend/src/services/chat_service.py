@@ -1,0 +1,154 @@
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.crud import ChatCRUD, MessageCRUD
+from src.models import Messages, Users
+from src.schemas import MediaResponse
+from src.schemas.enums import AvailableMediaType, ChatType
+from src.services.dialog_service import DialogService
+from src.services.file_service import FileService
+from src.services.group_service import GroupService
+from src.exceptions import UnsupportedChatTypeError
+
+
+class ChatService:
+    """Сервис для управления чатами (диалоги и группы)"""
+
+    @staticmethod
+    async def check_user_is_member(
+        user_id: UUID,
+        chat_id: UUID,
+        chat_type: ChatType,
+        session: AsyncSession,
+    ) -> bool:
+        """Проверить, является ли пользователь участником чата."""
+        if chat_type is ChatType.DIALOGS:
+            await DialogService.check_user_is_dialog_interlocutor(
+                user_id=user_id, dialog_id=chat_id, session=session
+            )
+        elif chat_type is ChatType.GROUP:
+            await GroupService.check_user_in_group_members(
+                user_id=user_id, group_id=chat_id, session=session
+            )
+        else:
+            raise UnsupportedChatTypeError(chat_type=chat_type)
+        return True
+
+    @staticmethod
+    async def get_all_chats(user: Users, session: AsyncSession):
+        """Получить все чаты (диалоги и группы)"""
+        groups = await GroupService.get_groups_by_user(user=user, session=session)
+        dialogs = await DialogService.get_dialogs_by_user(user=user, session=session)
+        return dialogs, groups
+
+    @staticmethod
+    async def get_messages_by_chat(
+        user_id: UUID,
+        chat_id: UUID,
+        chat_type: ChatType,
+        page: int,
+        limit: int,
+        session: AsyncSession,
+    ) -> list[Messages]:
+        """Получить страницу сообщений из чата и пометить их как прочитанные."""
+        await ChatService.check_user_is_member(
+            user_id=user_id, chat_id=chat_id, chat_type=chat_type, session=session
+        )
+        messages = await ChatCRUD.get_messages_by_chat(
+            group_id=chat_id if chat_type is ChatType.GROUP else None,
+            dialog_id=chat_id if chat_type is ChatType.DIALOGS else None,
+            page=page,
+            limit=limit,
+            session=session,
+        )
+        if messages:
+            await ChatCRUD.mark_messages_as_read_by_chat(
+                user_id=user_id,
+                group_id=chat_id if chat_type is ChatType.GROUP else None,
+                dialog_id=chat_id if chat_type is ChatType.DIALOGS else None,
+                session=session,
+            )
+        return messages
+
+    @staticmethod
+    async def get_chat_participants_username(
+        chat_id: UUID,
+        chat_type: ChatType,
+        session: AsyncSession,
+    ) -> set[str]:
+        """Получить имена пользователей участников чата."""
+        if chat_type is ChatType.DIALOGS:
+            return await DialogService.get_dialog_interlocutors_username(
+                dialog_id=chat_id, session=session
+            )
+        if chat_type is ChatType.GROUP:
+            return await GroupService.get_group_members_username(
+                group_id=chat_id, session=session
+            )
+        raise UnsupportedChatTypeError(chat_type=chat_type)
+
+    @staticmethod
+    async def update_chat_last_message(
+        chat_id: UUID,
+        chat_type: ChatType,
+        last_message: Messages,
+        session: AsyncSession,
+    ) -> None:
+        """Обновить последнее сообщение в чате."""
+        if chat_type is ChatType.DIALOGS:
+            await DialogService.update_dialog_last_message(
+                dialog_id=chat_id, last_message=last_message, session=session
+            )
+        elif chat_type is ChatType.GROUP:
+            await GroupService.update_group_last_message(
+                group_id=chat_id, last_message=last_message, session=session
+            )
+        else:
+            raise ValueError(f"Неподдерживаемый тип чата: {chat_type}")
+
+    @staticmethod
+    async def delete_all_messages_in_chat(
+        chat_id: UUID,
+        chat_type: ChatType,
+        session: AsyncSession,
+    ) -> int:
+        """Удалить все сообщения и файлы из чата."""
+        deleted_count = await ChatCRUD.delete_messages_by_chat(
+            session=session,
+            group_id=chat_id if chat_type is ChatType.GROUP else None,
+            dialog_id=chat_id if chat_type is ChatType.DIALOGS else None,
+        )
+        await FileService.delete_all_chat_files(chat_id)
+        return deleted_count
+
+    @staticmethod
+    async def get_chat_media(
+        user_id: UUID,
+        chat_id: UUID,
+        chat_type: ChatType,
+        media_type: AvailableMediaType,
+        page: int,
+        limit: int,
+        session: AsyncSession,
+    ) -> MediaResponse:
+        """Получить медиафайлы с пагинацией из чата."""
+        if chat_type is ChatType.GROUP:
+            return await GroupService.get_group_media(
+                user_id=user_id,
+                group_id=chat_id,
+                media_type=media_type,
+                page=page,
+                limit=limit,
+                session=session,
+            )
+        if chat_type is ChatType.DIALOGS:
+            return await DialogService.get_dialog_media(
+                user_id=user_id,
+                dialog_id=chat_id,
+                media_type=media_type,
+                page=page,
+                limit=limit,
+                session=session,
+            )
+        raise UnsupportedChatTypeError(chat_type=chat_type)

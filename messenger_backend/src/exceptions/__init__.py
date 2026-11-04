@@ -32,6 +32,7 @@ __all__ = (
     "MissedDataForMessageTypeError",
     "MessageNotFoundError",
     "FutureTimestampMessageError",
+    "UnsupportedChatTypeError",
     "StickerNotFoundError",
     "WebSocketMessageTypeNotFoundError",
 )
@@ -81,5 +82,6 @@ from .errors.messages import (
     MessageNotFoundError,
     FutureTimestampMessageError,
 )
+from .errors.chats import UnsupportedChatTypeError
 from .errors.stickers import StickerNotFoundError
 from .errors.websocket import WebSocketMessageTypeNotFoundError

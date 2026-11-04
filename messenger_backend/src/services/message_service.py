@@ -3,21 +3,19 @@ from uuid import UUID
 from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.services.dialog_service import DialogService
-from src.services.group_service import GroupService
+from src.services.chat_service import ChatService
 from src.services.sticker_service import StickerService
 from src.services.file_service import FileService
 
 from src.crud import MessageCRUD
 from src.models import Messages, Users
-from src.schemas.enums import ChatType, MessageType, AvailableMediaType
+from src.schemas.enums import ChatType, MessageType
 from src.schemas import (
     MessageCreateRequest,
     UploadMessageFileRequest,
     DownloadMessageFileRequest,
     DeleteMessageFileRequest,
     SystemMessageCreateRequest,
-    MediaResponse,
 )
 from src.exceptions import (
     MissedDataForMessageTypeError,
@@ -30,71 +28,6 @@ class MessageService:
     """Сервис для управления сообщениями"""
 
     @staticmethod
-    async def check_user_is_member(
-        user_id: UUID,
-        chat_id: UUID,
-        chat_type: ChatType,
-        session: AsyncSession,
-    ) -> bool:
-        """Проверка, что пользователь является участником чата"""
-        if chat_type is ChatType.DIALOGS:
-            await DialogService.check_user_is_dialog_interlocutor(
-                user_id=user_id, dialog_id=chat_id, session=session
-            )
-        elif chat_type is ChatType.GROUP:
-            await GroupService.check_user_in_group_members(
-                user_id=user_id, group_id=chat_id, session=session
-            )
-        return True
-
-    @staticmethod
-    async def get_messages_by_chat(
-        user: Users,
-        chat_id: UUID,
-        chat_type: ChatType,
-        page: int,
-        limit: int,
-        session: AsyncSession,
-    ) -> list[Messages]:
-        """Получение сообщений чата по типу (группа или диалог) с пагинацией"""
-        await MessageService.check_user_is_member(
-            user_id=user.id, chat_id=chat_id, chat_type=chat_type, session=session
-        )
-        messages = await MessageCRUD.messages_by_dialog_or_group(
-            group_id=chat_id if chat_type is ChatType.GROUP else None,
-            dialog_id=chat_id if chat_type is ChatType.DIALOGS else None,
-            page=page,
-            limit=limit,
-            session=session,
-        )
-        if messages:
-            # Отмечаем сообщения как прочитанные
-            await MessageCRUD.mark_messages_as_read_by_chat(
-                user_id=user.id,
-                group_id=chat_id if chat_type is ChatType.GROUP else None,
-                dialog_id=chat_id if chat_type is ChatType.DIALOGS else None,
-                session=session,
-            )
-        return messages
-
-    @staticmethod
-    async def get_chat_participants_username(
-        chat_id: UUID,
-        chat_type: ChatType,
-        session: AsyncSession,
-    ) -> set[str]:
-        """Получение username-участников чата"""
-        if chat_type == ChatType.DIALOGS:
-            return await DialogService.get_dialog_interlocutors_username(
-                dialog_id=chat_id, session=session
-            )
-        elif chat_type == ChatType.GROUP:
-            return await GroupService.get_group_members_username(
-                group_id=chat_id, session=session
-            )
-        return set()
-
-    @staticmethod
     async def upload_message_file(
         upload_data: UploadMessageFileRequest,
         upload_file: UploadFile,
@@ -103,7 +36,7 @@ class MessageService:
     ) -> str:
         """Сохранение файла сообщения"""
         # Проверка, что пользователь - участник
-        await MessageService.check_user_is_member(
+        await ChatService.check_user_is_member(
             user_id=user.id,
             chat_id=upload_data.chat_id,
             chat_type=upload_data.chat_type,
@@ -120,7 +53,7 @@ class MessageService:
         session: AsyncSession,
     ) -> tuple[bytes, str, str]:
         """Скачивание файла сообщения"""
-        await MessageService.check_user_is_member(
+        await ChatService.check_user_is_member(
             user_id=user.id,
             chat_id=download_data.chat_id,
             chat_type=download_data.chat_type,
@@ -135,7 +68,7 @@ class MessageService:
         session: AsyncSession,
     ) -> bool:
         """Удаление файла сообщения"""
-        await MessageService.check_user_is_member(
+        await ChatService.check_user_is_member(
             user_id=user.id,
             chat_id=delete_data.chat_id,
             chat_type=delete_data.chat_type,
@@ -151,7 +84,7 @@ class MessageService:
     ) -> Messages:
         """Создание сообщения в чате"""
         # Проверка, что отправитель является участником чата
-        await MessageService.check_user_is_member(
+        await ChatService.check_user_is_member(
             user_id=user.id,
             chat_id=message_data.chat_id,
             chat_type=message_data.chat_type,
@@ -215,7 +148,7 @@ class MessageService:
         created_message = await MessageCRUD.create_message(new_message, session)
 
         # Обновляем last_message
-        await MessageService.update_chat_last_message(
+        await ChatService.update_chat_last_message(
             chat_id=message_data.chat_id,
             chat_type=message_data.chat_type,
             last_message=created_message,
@@ -250,30 +183,13 @@ class MessageService:
         created_message = await MessageCRUD.create_message(new_message, session)
 
         # Обновляем last_message в чате
-        await MessageService.update_chat_last_message(
+        await ChatService.update_chat_last_message(
             chat_id=message_data.chat_id,
             chat_type=message_data.chat_type,
             last_message=created_message,
             session=session,
         )
         return created_message
-
-    @staticmethod
-    async def update_chat_last_message(
-        chat_id: UUID,
-        chat_type: ChatType,
-        last_message: Messages,
-        session: AsyncSession,
-    ):
-        """Обновление последнего сообщения в чате"""
-        if chat_type == ChatType.DIALOGS:
-            await DialogService.update_dialog_last_message(
-                dialog_id=chat_id, last_message=last_message, session=session
-            )
-        elif chat_type == ChatType.GROUP:
-            await GroupService.update_group_last_message(
-                group_id=chat_id, last_message=last_message, session=session
-            )
 
     @staticmethod
     async def create_message_statuses(
@@ -318,52 +234,3 @@ class MessageService:
             user=user, session=session, message_data=message_data
         )
         return new_message
-
-    @staticmethod
-    async def delete_all_messages_in_chat(
-        chat_id: UUID,
-        chat_type: ChatType,
-        session: AsyncSession,
-    ) -> int:
-        """
-        Полное удаление всех сообщений из чата + удаление всех файлов чата.
-        Возвращает количество удалённых сообщений.
-        """
-        deleted_count = await MessageCRUD.delete_messages_by_chat(
-            session=session,
-            group_id=chat_id if chat_type is ChatType.GROUP else None,
-            dialog_id=chat_id if chat_type is ChatType.DIALOGS else None,
-        )
-        # Удаляем файлы сообщений
-        await FileService.delete_all_chat_files(chat_id)
-        return deleted_count
-
-    @staticmethod
-    async def get_chat_media(
-        user_id: UUID,
-        chat_id: UUID,
-        chat_type: ChatType,
-        media_type: AvailableMediaType,
-        page: int,
-        limit: int,
-        session: AsyncSession,
-    ) -> MediaResponse:
-        """Получение медиа чата"""
-        if chat_type == ChatType.GROUP:
-            return await GroupService.get_group_media(
-                user_id=user_id,
-                group_id=chat_id,
-                media_type=media_type,
-                page=page,
-                limit=limit,
-                session=session,
-            )
-        elif chat_type == ChatType.DIALOGS:
-            return await DialogService.get_dialog_media(
-                user_id=user_id,
-                dialog_id=chat_id,
-                media_type=media_type,
-                page=page,
-                limit=limit,
-                session=session,
-            )

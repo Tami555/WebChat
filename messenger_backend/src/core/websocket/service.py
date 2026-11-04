@@ -13,7 +13,7 @@ from src.schemas import (
     SystemMessageResponse,
     BroadcastResult,
 )
-from src.services import MessageService, UserService
+from src.services import ChatService, MessageService, UserService
 from src.models import Users
 from src.core.redis import online_redis
 from src.core.websocket.manager import websocket_manager
@@ -40,7 +40,7 @@ class WebsocketService:
         Возвращает результат: кто онлайн, кто офлайн, кому доставлено, кто прочитал.
         """
         # Получаем участников и онлайн-статус
-        chat_participants = await MessageService.get_chat_participants_username(
+        chat_participants = await ChatService.get_chat_participants_username(
             chat_id=chat_id, chat_type=chat_type, session=session
         )
         all_online = await online_redis.get_all_online()
@@ -171,7 +171,7 @@ class WebsocketService:
         session: AsyncSession,
     ):
         """Уведомить участников чата о статусе печатания"""
-        await MessageService.check_user_is_member(
+        await ChatService.check_user_is_member(
             user_id=sender_user.id,
             chat_id=chat_id,
             chat_type=chat_type,
@@ -202,7 +202,7 @@ class WebsocketService:
         session: AsyncSession,
     ):
         """Войти в чат (находиться в сети чата)"""
-        await MessageService.check_user_is_member(
+        await ChatService.check_user_is_member(
             user_id=sender_user.id,
             chat_id=chat_id,
             chat_type=chat_type,

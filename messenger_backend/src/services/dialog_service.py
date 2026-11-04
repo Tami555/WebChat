@@ -2,7 +2,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models import Users, Dialogs, Messages
-from src.crud import DialogCRUD, MessageCRUD
+from src.crud import DialogCRUD, ChatCRUD
 from src.schemas import ChatResponse, CreateDialogRequest, MediaResponse
 from src.schemas.enums import AvailableMediaType
 from src.exceptions import (
@@ -57,7 +57,7 @@ class DialogService:
         dialogs = await DialogCRUD.dialogs_by_user(user_id=user.id, session=session)
         chats = []
         for dialog in dialogs:
-            unread_count = await MessageCRUD.unread_count_message_by_chat(
+            unread_count = await ChatCRUD.unread_count_message_by_chat(
                 dialog_id=dialog.id, user_id=user.id, session=session
             )
             interlocutor = (

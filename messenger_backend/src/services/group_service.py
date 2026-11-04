@@ -3,7 +3,7 @@ from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models import Users, Groups, Messages
-from src.crud import GroupCRUD, UserCRUD, MessageCRUD
+from src.crud import GroupCRUD, UserCRUD, ChatCRUD
 from src.schemas import (
     ChatResponse,
     CreateGroupWithMembersRequest,
@@ -85,7 +85,7 @@ class GroupService:
         groups = await GroupCRUD.groups_by_user(user_id=user.id, session=session)
         chats = []
         for group in groups:
-            unread_count = await MessageCRUD.unread_count_message_by_chat(
+            unread_count = await ChatCRUD.unread_count_message_by_chat(
                 group_id=group.id, user_id=user.id, session=session
             )
             chat = ChatResponse(
@@ -417,7 +417,7 @@ class GroupService:
         session: AsyncSession,
     ) -> int:
         """Полное удаление группы (только создатель). Возвращает количество удалённых сообщений."""
-        from src.services.message_service import MessageService
+        from src.services.chat_service import ChatService
 
         group = await GroupService.get_group_by_id(group_id, session)
         # Проверка на создателя
@@ -425,7 +425,7 @@ class GroupService:
             raise UserIsNotGroupCreatorError()
 
         # Удаляем все сообщения и файлы
-        deleted_msgs = await MessageService.delete_all_messages_in_chat(
+        deleted_msgs = await ChatService.delete_all_messages_in_chat(
             chat_id=group_id,
             chat_type=ChatType.GROUP,
             session=session,
