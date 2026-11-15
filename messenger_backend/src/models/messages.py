@@ -44,6 +44,7 @@ class Messages(UUIDPrimaryKey, Base):
     )
     is_deleted: Mapped[bool] = mapped_column(default=False, index=True)
     is_edited: Mapped[bool] = mapped_column(default=False)
+    edited_at: Mapped[datetime.datetime] = mapped_column(nullable=True)
 
     __table_args__ = (
         CheckConstraint(
