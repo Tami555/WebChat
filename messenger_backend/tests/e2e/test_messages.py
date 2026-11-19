@@ -1,6 +1,7 @@
 import pytest
 from uuid import UUID, uuid4
 from pathlib import Path
+from datetime import datetime, timedelta
 
 from src.schemas.enums import ChatType, MessageType
 from tests.helpers.assertions import (
@@ -19,6 +20,7 @@ class TestMessages:
     """Тесты сообщений"""
 
     create_message_url = url_builder.messages("create")
+    update_message_url = url_builder.messages("update")
 
     @staticmethod
     def get_messages_url(chat_id: UUID):
@@ -795,3 +797,539 @@ class TestMessages:
                 assert response.status_code == 200
                 # Удаляем
                 FileFactory.cleanup_test_messages_files(chat_id)
+
+    class TestUpdateMessage:
+        """Тесты редактирования сообщений через HTTP"""
+
+        @pytest.mark.asyncio
+        async def test_update_text_content_success(
+            self,
+            auth_client_user_1,
+            created_message_in_dialog_1_2,
+            test_db,
+        ):
+            """Тест: редактирование текста сообщения (успешно)"""
+            data = MessagesDataFactory.update_message_data(
+                created_message_in_dialog_1_2.id,
+                content="Edited message content",
+            )
+
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            HttpAssertions.assert_success_response(
+                response,
+                dict,
+                200,
+            )
+            result = response.json()
+            assert result["id"] == str(created_message_in_dialog_1_2.id)
+            assert result["content"] == "Edited message content"
+
+            async for session in test_db.create_session():
+                message = await MessageDatabaseAssertions.assert_message_exists(
+                    session=session,
+                    message_id=created_message_in_dialog_1_2.id,
+                    sender_id=created_message_in_dialog_1_2.sender_id,
+                    content="Edited message content",
+                )
+                assert message.is_edited is True
+                assert message.edited_at is not None
+
+        @pytest.mark.asyncio
+        async def test_add_reply_message_success(
+            self,
+            auth_client_user_1,
+            created_message_in_dialog_1_2,
+            test_db,
+        ):
+            """Тест: добавление ответного сообщения (успешно)"""
+            async for session in test_db.create_session():
+                from src.models import Messages
+                from src.crud import MessageCRUD
+
+                reply_message = Messages(
+                    sender_id=created_message_in_dialog_1_2.sender_id,
+                    dialog_id=created_message_in_dialog_1_2.dialog_id,
+                    type=MessageType.TEXT,
+                    content="Reply target",
+                )
+                reply_message = await MessageCRUD.create_message(reply_message, session)
+
+            data = MessagesDataFactory.update_message_data(
+                created_message_in_dialog_1_2.id,
+                reply_message_id=str(reply_message.id),
+            )
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            assert response.status_code == 200
+            assert response.json()["reply_message_id"] == str(reply_message.id)
+
+            async for session in test_db.create_session():
+                await MessageDatabaseAssertions.assert_reply_to_message(
+                    session=session,
+                    message_id=created_message_in_dialog_1_2.id,
+                    reply_to_id=reply_message.id,
+                    content=created_message_in_dialog_1_2.content,
+                )
+
+        @pytest.mark.asyncio
+        async def test_delete_reply_message_success(
+            self,
+            auth_client_user_1,
+            created_message_in_dialog_1_2,
+            test_db,
+        ):
+            """Тест: удаление ответного сообщения (успешно)"""
+            async for session in test_db.create_session():
+                from src.models import Messages
+                from src.crud import MessageCRUD
+
+                reply_message = Messages(
+                    sender_id=created_message_in_dialog_1_2.sender_id,
+                    dialog_id=created_message_in_dialog_1_2.dialog_id,
+                    type=MessageType.TEXT,
+                    content="Reply target",
+                )
+                reply_message = await MessageCRUD.create_message(reply_message, session)
+                created_message_in_dialog_1_2.reply_to_id = reply_message.id
+                await MessageCRUD.update_message(
+                    created_message_in_dialog_1_2,
+                    session,
+                )
+
+            data = MessagesDataFactory.update_message_data(
+                created_message_in_dialog_1_2.id,
+                reply_message_delete="true",
+            )
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            assert response.status_code == 200
+            assert response.json()["reply_message_delete"] is True
+
+            async for session in test_db.create_session():
+                message = await MessageDatabaseAssertions.assert_message_exists(
+                    session=session,
+                    message_id=created_message_in_dialog_1_2.id,
+                    sender_id=created_message_in_dialog_1_2.sender_id,
+                    content=created_message_in_dialog_1_2.content,
+                )
+                assert message.reply_to_id is None
+
+        @pytest.mark.asyncio
+        async def test_update_text_message_to_file_success(
+            self,
+            auth_client_user_1,
+            created_message_in_dialog_1_2,
+            test_db,
+        ):
+            """Тест: преобразование текстового сообщения в файловое (успешно)"""
+            file_url = "user_files/chats/file/test.txt"
+            data = MessagesDataFactory.update_message_data(
+                created_message_in_dialog_1_2.id,
+                file_url=file_url,
+            )
+
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            assert response.status_code == 200
+            assert response.json()["file_url"] == file_url
+
+            async for session in test_db.create_session():
+                message = await MessageDatabaseAssertions.assert_message_exists(
+                    session=session,
+                    message_id=created_message_in_dialog_1_2.id,
+                    sender_id=created_message_in_dialog_1_2.sender_id,
+                    content=created_message_in_dialog_1_2.content,
+                )
+                assert message.type == MessageType.FILE
+                assert message.file_url == file_url
+
+        @pytest.mark.asyncio
+        async def test_update_file_message_with_multipart_success(
+            self,
+            auth_client_user_1,
+            created_user_1,
+            created_dialog_user1_user2,
+            test_text_file,
+            test_db,
+        ):
+            """Тест: замена файла файлового сообщения через multipart-запрос (успешно)"""
+            chat_id = created_dialog_user1_user2.id
+            create_data = MessagesDataFactory.create_message_data(
+                chat_type=ChatType.DIALOGS,
+                chat_id=str(chat_id),
+                message_type=MessageType.FILE,
+                content="File caption",
+            )
+            with open(test_text_file, "rb") as file:
+                create_response = await auth_client_user_1.post(
+                    TestMessages.create_message_url,
+                    data=create_data,
+                    files={"message_file": ("test.txt", file, "text/plain")},
+                )
+            assert create_response.status_code == 200
+            message_id = create_response.json()["message_id"]
+
+            async for session in test_db.create_session():
+                old_message = await MessageDatabaseAssertions.assert_message_exists(
+                    session=session,
+                    message_id=UUID(message_id),
+                    sender_id=created_user_1.id,
+                    content="File caption",
+                )
+                old_file_url = old_message.file_url
+
+            update_data = MessagesDataFactory.update_message_data(UUID(message_id))
+            with open(test_text_file, "rb") as file:
+                update_response = await auth_client_user_1.put(
+                    TestMessages.update_message_url,
+                    data=update_data,
+                    files={"message_file": ("replacement.txt", file, "text/plain")},
+                )
+
+            assert update_response.status_code == 200
+            result = update_response.json()
+            assert "file_url" in result
+
+            async for session in test_db.create_session():
+                message = await MessageDatabaseAssertions.assert_message_exists(
+                    session=session,
+                    message_id=UUID(message_id),
+                    sender_id=created_user_1.id,
+                    content="File caption",
+                )
+                assert message.type == MessageType.FILE
+                assert message.file_url == result["file_url"]
+                assert message.file_url != old_file_url
+
+            FilesAssertions.assert_file_not_exists(old_file_url)
+            FileFactory.cleanup_test_messages_files(chat_id)
+
+        @pytest.mark.asyncio
+        async def test_delete_file_message_to_text_success(
+            self,
+            auth_client_user_1,
+            created_user_1,
+            created_dialog_user1_user2,
+            test_db,
+        ):
+            """Тест: удаление файла и преобразование сообщения в текстовое (успешно)"""
+            async for session in test_db.create_session():
+                from src.models import Messages
+                from src.crud import MessageCRUD
+
+                message = Messages(
+                    sender_id=created_user_1.id,
+                    dialog_id=created_dialog_user1_user2.id,
+                    type=MessageType.FILE,
+                    content="Keep this text",
+                    file_url="user_files/chats/old/file/test.txt",
+                )
+                message = await MessageCRUD.create_message(message, session)
+
+            data = MessagesDataFactory.update_message_data(
+                message.id,
+                file_delete="true",
+            )
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            assert response.status_code == 200
+            assert response.json()["file_delete"] is True
+
+            async for session in test_db.create_session():
+                updated = await MessageDatabaseAssertions.assert_message_exists(
+                    session=session,
+                    message_id=message.id,
+                    sender_id=created_user_1.id,
+                    content="Keep this text",
+                )
+                assert updated.type == MessageType.TEXT
+                assert updated.file_url is None
+
+        @pytest.mark.asyncio
+        async def test_update_sticker_success(
+            self,
+            auth_client_user_1,
+            created_user_1,
+            created_sticker,
+            created_dialog_user1_user2,
+            test_db,
+        ):
+            """Тест: редактирование стикера сообщения (успешно)"""
+            async for session in test_db.create_session():
+                from src.models import Messages
+                from src.crud import MessageCRUD
+                from src.crud import StickerCRUD
+                from src.schemas import CreateStickerRequest
+
+                sticker = await StickerCRUD.create_sticker(
+                    CreateStickerRequest(
+                        name="New sticker",
+                        emoji="🎉",
+                        file_url="/test/new-sticker.png",
+                        pack_id=created_sticker.pack_id,
+                    ),
+                    session,
+                )
+                message = Messages(
+                    sender_id=created_user_1.id,
+                    dialog_id=created_dialog_user1_user2.id,
+                    type=MessageType.STICKER,
+                    sticker_id=created_sticker.id,
+                    content=None,
+                )
+                message = await MessageCRUD.create_message(message, session)
+
+            data = MessagesDataFactory.update_message_data(
+                message.id,
+                sticker_id=str(sticker.id),
+            )
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            assert response.status_code == 200
+            assert response.json()["sticker_id"] == str(sticker.id)
+
+            async for session in test_db.create_session():
+                await MessageDatabaseAssertions.assert_sticker_message(
+                    session=session,
+                    message_id=message.id,
+                    sticker_id=sticker.id,
+                )
+
+        @pytest.mark.asyncio
+        async def test_update_message_not_sender(
+            self,
+            auth_client_user_2,
+            created_message_in_dialog_1_2,
+        ):
+            """Тест: редактирование чужого сообщения (ошибка)"""
+            data = MessagesDataFactory.update_message_data(
+                created_message_in_dialog_1_2.id,
+                content="Unauthorized edit",
+            )
+
+            response = await auth_client_user_2.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            HttpAssertions.assert_error_response(
+                response=response,
+                expected_message="Изменять сообщение может только отправитель",
+                expected_status=403,
+            )
+
+        @pytest.mark.asyncio
+        async def test_update_message_editing_time_expired(
+            self,
+            auth_client_user_1,
+            created_user_1,
+            created_dialog_user1_user2,
+            test_db,
+        ):
+            """Тест: редактирование сообщения после истечения срока (ошибка)"""
+            async for session in test_db.create_session():
+                from src.models import Messages
+                from src.crud import MessageCRUD
+
+                message = Messages(
+                    sender_id=created_user_1.id,
+                    dialog_id=created_dialog_user1_user2.id,
+                    type=MessageType.TEXT,
+                    content="Old message",
+                    created_at=datetime.now() - timedelta(days=4),
+                )
+                message = await MessageCRUD.create_message(message, session)
+
+            data = MessagesDataFactory.update_message_data(
+                message.id,
+                content="Too late",
+            )
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            HttpAssertions.assert_error_response(
+                response=response,
+                expected_message="Время изменения сообщения истекло",
+                expected_status=400,
+            )
+
+        @pytest.mark.asyncio
+        async def test_update_message_becomes_empty(
+            self,
+            auth_client_user_1,
+            created_message_in_dialog_1_2,
+        ):
+            """Тест: удаление единственного текстового содержимого (ошибка)"""
+            data = MessagesDataFactory.update_message_data(
+                created_message_in_dialog_1_2.id,
+                content_delete="true",
+            )
+
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            HttpAssertions.assert_error_response(
+                response=response,
+                expected_message="Сообщение должно содержать текст, файл или стикер",
+                expected_status=422,
+            )
+
+        @pytest.mark.asyncio
+        async def test_delete_file_without_content(
+            self,
+            auth_client_user_1,
+            created_user_1,
+            created_dialog_user1_user2,
+            test_db,
+        ):
+            """Тест: удаление файла из сообщения без текстового содержимого (ошибка)"""
+            async for session in test_db.create_session():
+                from src.models import Messages
+                from src.crud import MessageCRUD
+
+                message = Messages(
+                    sender_id=created_user_1.id,
+                    dialog_id=created_dialog_user1_user2.id,
+                    type=MessageType.FILE,
+                    content=None,
+                    file_url="user_files/chats/file/test.txt",
+                )
+                message = await MessageCRUD.create_message(message, session)
+
+            data = MessagesDataFactory.update_message_data(
+                message.id,
+                file_delete="true",
+            )
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            HttpAssertions.assert_error_response(
+                response=response,
+                expected_message="Сообщение должно содержать текст, файл или стикер",
+                expected_status=422,
+            )
+
+        @pytest.mark.asyncio
+        async def test_update_system_message_forbidden(
+            self,
+            auth_client_user_1,
+            created_user_1,
+            created_dialog_user1_user2,
+            test_db,
+        ):
+            """Тест: редактирование системного сообщения (ошибка)"""
+            async for session in test_db.create_session():
+                from src.models import Messages
+                from src.crud import MessageCRUD
+
+                message = Messages(
+                    sender_id=None,
+                    dialog_id=created_dialog_user1_user2.id,
+                    type=MessageType.SYSTEM,
+                    content="System message",
+                )
+                message = await MessageCRUD.create_message(message, session)
+
+            data = MessagesDataFactory.update_message_data(
+                message.id,
+                content="Changed system message",
+            )
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            HttpAssertions.assert_error_response(
+                response=response,
+                expected_message="Системные сообщения нельзя изменить",
+                expected_status=400,
+            )
+
+        @pytest.mark.asyncio
+        async def test_update_nonexistent_message(
+            self,
+            auth_client_user_1,
+        ):
+            """Тест: редактирование несуществующего сообщения (ошибка)"""
+            data = MessagesDataFactory.update_message_data(
+                uuid4(),
+                content="Missing",
+            )
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            HttpAssertions.assert_error_response(
+                response=response,
+                expected_message="Сообщение не найдено",
+                expected_status=404,
+            )
+
+        @pytest.mark.asyncio
+        async def test_update_nonexistent_reply(
+            self,
+            auth_client_user_1,
+            created_message_in_dialog_1_2,
+        ):
+            """Тест: установка несуществующего ответного сообщения (ошибка)"""
+            data = MessagesDataFactory.update_message_data(
+                created_message_in_dialog_1_2.id,
+                reply_message_id=str(uuid4()),
+            )
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            HttpAssertions.assert_error_response(
+                response=response,
+                expected_message="Сообщение не найдено",
+                expected_status=404,
+            )
+
+        @pytest.mark.asyncio
+        async def test_update_unauthorized(
+            self,
+            client,
+            created_message_in_dialog_1_2,
+        ):
+            """Тест: редактирование сообщения без авторизации"""
+            data = MessagesDataFactory.update_message_data(
+                created_message_in_dialog_1_2.id,
+                content="Unauthorized",
+            )
+            response = await client.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            HttpAssertions.assert_unauthorized_error(
+                response=response,
+                expected_message="Вы не авторизованы! Войдите пожалуйста в аккаунт",
+            )

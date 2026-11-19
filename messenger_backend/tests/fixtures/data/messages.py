@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Dict, Any, Optional
+from uuid import UUID
 
 from src.schemas.enums import MessageType, ChatType
 
@@ -35,6 +36,13 @@ class MessagesDataFactory:
             "content": content,
             "created_at": datetime.now().isoformat(),
         }
+        data.update(kwargs)
+        return data
+
+    @staticmethod
+    def update_message_data(message_id: UUID, **kwargs) -> Dict[str, Any]:
+        """Данные для редактирования сообщения"""
+        data = {"id": str(message_id)}
         data.update(kwargs)
         return data
 
