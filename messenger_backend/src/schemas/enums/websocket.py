@@ -9,3 +9,4 @@ class WebSocketMessageType(PyEnum):
     TYPING = "typing"  # Статус печатания сообщения
     PING = "ping"  # Ping запрос на проверку
     MESSAGE = "message"  # Создать сообщение
+    UPDATE_MESSAGE = "update_message"  # Изменить сообщение

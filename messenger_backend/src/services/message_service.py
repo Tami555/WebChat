@@ -1,31 +1,65 @@
 import datetime
+import logging
+from pathlib import Path
 from uuid import UUID
 from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.config import get_settings
 from src.services.chat_service import ChatService
 from src.services.sticker_service import StickerService
 from src.services.file_service import FileService
 
 from src.crud import MessageCRUD
 from src.models import Messages, Users
-from src.schemas.enums import ChatType, MessageType
+from src.schemas.enums import ChatType, MessageType, AvailableMediaType
 from src.schemas import (
     MessageCreateRequest,
+    MessageUpdateRequest,
+    MessageUpdateResponse,
     UploadMessageFileRequest,
     DownloadMessageFileRequest,
     DeleteMessageFileRequest,
     SystemMessageCreateRequest,
 )
+from src.utils.files import get_content_type_by_extension, get_file_type_for_message
 from src.exceptions import (
     MissedDataForMessageTypeError,
     MessageNotFoundError,
     FutureTimestampMessageError,
+    MessageChangeTimeExpiredError,
+    UserIsNotMessageSenderError,
+    MessageBecomeEmptyError,
+    SystemMessagesNotChangedError,
+    InvalidMessageUpdateError,
+    EmptyChangeMessageError,
+    ReplyMessageCannotReferToItself,
+    ContradictoryMessageUpdateError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class MessageService:
     """Сервис для управления сообщениями"""
+
+    @staticmethod
+    async def get_message_by_id(message_id: UUID, session: AsyncSession) -> Messages:
+        """Получение сообщения по id"""
+        message = await MessageCRUD.get_message_by_id(message_id, session)
+        if message is None:
+            raise MessageNotFoundError()
+        return message
+
+    @staticmethod
+    async def get_message_chat(
+        message_id: UUID, session: AsyncSession
+    ) -> tuple[UUID, ChatType]:
+        """Получить id и тип чата, к которому относится сообщение"""
+        message = await MessageService.get_message_by_id(message_id, session)
+        chat_id = message.dialog_id or message.group_id
+        chat_type = ChatType.GROUP if message.dialog_id is None else ChatType.DIALOGS
+        return chat_id, chat_type
 
     @staticmethod
     async def upload_message_file(
@@ -59,7 +93,7 @@ class MessageService:
             chat_type=download_data.chat_type,
             session=session,
         )
-        return await FileService.download_message_file(download_data)
+        return await FileService.download_message_file(download_data.file_path)
 
     @staticmethod
     async def delete_message_file(
@@ -74,7 +108,7 @@ class MessageService:
             chat_type=delete_data.chat_type,
             session=session,
         )
-        return await FileService.delete_message_file(delete_data)
+        return await FileService.delete_file(delete_data.file_path)
 
     @staticmethod
     async def create_message(
@@ -111,11 +145,9 @@ class MessageService:
 
         # Проверка существования сообщения ответа
         if message_data.reply_message_id is not None:
-            reply_message = await MessageCRUD.get_message_by_id(
+            await MessageService.get_message_by_id(
                 message_data.reply_message_id, session
             )
-            if reply_message is None:
-                raise MessageNotFoundError()
 
         # Проверка существования стикера
         if message_data.message_type is MessageType.STICKER:
@@ -157,6 +189,213 @@ class MessageService:
         return await MessageCRUD.get_message_by_id_with_relationships(
             created_message.id, session
         )
+
+    @staticmethod
+    async def update_message(
+        user: Users,
+        session: AsyncSession,
+        message_data: MessageUpdateRequest,
+    ) -> MessageUpdateResponse:
+        """Изменение сообщения"""
+
+        # Проверка на пустое сообщение
+        if not message_data.model_dump(exclude={"id"}, exclude_none=True):
+            raise EmptyChangeMessageError()
+
+        message = await MessageCRUD.get_message_by_id_with_relationships(
+            message_data.id, session
+        )
+        if message is None:
+            raise MessageNotFoundError()
+        if message.type is MessageType.SYSTEM:
+            raise SystemMessagesNotChangedError()
+        if message.sender_id != user.id:
+            raise UserIsNotMessageSenderError()
+        if (
+            datetime.datetime.now() - message.created_at
+            > get_settings().message.editing_time
+        ):
+            raise MessageChangeTimeExpiredError()
+
+        # Противоречивые изменения
+        if (
+            (message_data.content is not None and message_data.content_delete is True)
+            or (
+                message_data.reply_message_id is not None
+                and message_data.reply_message_delete is True
+            )
+            or (message_data.file_url is not None and message_data.file_delete is True)
+        ):
+            raise ContradictoryMessageUpdateError()
+
+        # Разрешенные изменения исходе из типа сообщения
+        can_update_content = (
+            message.type is MessageType.TEXT or message.type in AvailableMediaType
+        )
+        if (
+            message_data.content is not None or message_data.content_delete is True
+        ) and not can_update_content:
+            raise InvalidMessageUpdateError()
+
+        if message_data.file_url is not None and not can_update_content:
+            raise InvalidMessageUpdateError()
+
+        if message_data.file_delete is True and message.type not in AvailableMediaType:
+            raise InvalidMessageUpdateError()
+
+        if (
+            message_data.sticker_id is not None
+            and message.type is not MessageType.STICKER
+        ):
+            raise InvalidMessageUpdateError()
+
+        # Формируем изменения
+        updated_data = MessageUpdateResponse(
+            id=message.id,
+            chat_id=message.dialog_id or message.group_id,
+            type=message.type,
+            content=message.content,
+            reply_message_id=message.reply_to_id,
+            sticker_id=message.sticker_id,
+            file_url=message.file_url,
+        )
+
+        if message_data.content is not None:
+            updated_data.content = message_data.content
+
+        elif message_data.content_delete is True:
+            updated_data.content = None
+            updated_data.content_delete = True
+
+        if message_data.reply_message_delete is True:
+            updated_data.reply_message_delete = True
+            updated_data.reply_message_id = None
+
+        elif message_data.reply_message_id is not None:
+            if message_data.reply_message_id == message_data.id:
+                raise ReplyMessageCannotReferToItself()
+
+            if message_data.reply_message_id != updated_data.reply_message_id:
+                await MessageService.get_message_by_id(
+                    message_data.reply_message_id, session
+                )
+                updated_data.reply_message_id = message_data.reply_message_id
+
+        if message_data.sticker_id is not None:
+            if message_data.sticker_id != updated_data.sticker_id:
+                await StickerService.get_sticker_by_id(message_data.sticker_id, session)
+                updated_data.sticker_id = message_data.sticker_id
+
+        old_file_url = message.file_url
+        if message_data.file_delete is True:
+            if updated_data.file_url is None and updated_data.content is None:
+                raise MessageBecomeEmptyError()
+            updated_data.file_delete = True
+            updated_data.file_url = None
+            updated_data.type = MessageType.TEXT
+
+        elif message_data.file_url is not None:
+            if message_data.file_url != updated_data.file_url:
+                new_media_type = get_file_type_for_message(
+                    get_content_type_by_extension(Path(message_data.file_url).suffix)
+                )
+                if new_media_type is None:
+                    raise InvalidMessageUpdateError()
+
+                updated_data.file_url = message_data.file_url
+                updated_data.type = new_media_type
+
+        has_content = updated_data.content is not None and bool(
+            updated_data.content.strip()
+        )
+        has_file = updated_data.file_url is not None
+        has_sticker = updated_data.sticker_id is not None
+
+        if not (has_content or has_file or has_sticker):
+            raise MessageBecomeEmptyError()
+
+        if updated_data.type is MessageType.TEXT and not has_content:
+            raise MessageBecomeEmptyError()
+
+        if updated_data.type in AvailableMediaType and not has_file:
+            raise MessageBecomeEmptyError()
+
+        if updated_data.type is MessageType.STICKER and not has_sticker:
+            raise MessageBecomeEmptyError()
+
+        # Обновляем сообщение
+        message.content = updated_data.content
+        message.file_url = updated_data.file_url
+        message.sticker_id = updated_data.sticker_id
+        message.reply_to_id = updated_data.reply_message_id
+        message.type = updated_data.type
+        message.is_edited = True
+        message.edited_at = datetime.datetime.now()
+        await MessageCRUD.update_message(message, session)
+
+        # Удаляем старый файл
+        if old_file_url is not None and old_file_url != updated_data.file_url:
+            deleted = await FileService.delete_file(old_file_url)
+            if not deleted:
+                logger.warning(
+                    "Старый файл сообщения не был найден/удален: %s", old_file_url
+                )
+
+        return updated_data
+
+    @staticmethod
+    async def update_message_for_developers(
+        user: Users,
+        session: AsyncSession,
+        message_data: MessageUpdateRequest,
+        message_file: UploadFile | None = None,
+    ) -> MessageUpdateResponse:
+        """Изменение сообщения для разработчиков (полностью http)"""
+        if message_file is None:
+            response = await MessageService.update_message(
+                user=user,
+                session=session,
+                message_data=message_data,
+            )
+            return response
+
+        chat_id, chat_type = await MessageService.get_message_chat(
+            message_data.id, session
+        )
+
+        # Сохраняем файл
+        file_type = get_file_type_for_message(message_file.content_type or "")
+        file_url = await MessageService.upload_message_file(
+            upload_data=UploadMessageFileRequest(
+                chat_id=chat_id,
+                chat_type=chat_type,
+                file_type=file_type or MessageType.FILE,
+            ),
+            upload_file=message_file,
+            user=user,
+            session=session,
+        )
+        message_data.file_url = file_url
+        message_data.file_delete = None
+        try:
+            response = await MessageService.update_message(
+                user=user,
+                session=session,
+                message_data=message_data,
+            )
+        except Exception:
+            try:
+                deleted = await FileService.delete_file(file_url)
+                if not deleted:
+                    logger.warning(
+                        "Загруженный файл сообщения не был найден: %s", file_url
+                    )
+            except Exception:
+                logger.exception(
+                    "Не удалось удалить файл после неудачного редактирования"
+                )
+            raise
+        return response
 
     @staticmethod
     async def create_system_message(

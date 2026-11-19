@@ -7,6 +7,7 @@ from src.schemas import (
     JoinChatMessageRequest,
     TypingMessageRequest,
     MessageContentRequest,
+    MessageUpdateContentRequest,
     PongMessageResponse,
 )
 from src.core.websocket.manager import websocket_manager
@@ -67,6 +68,22 @@ class WebSocketHandlers:
         result = await WebsocketService.process_message(
             sender_user=user,
             message_data=message_data,
+            session=session,
+        )
+        await ws.send_json(result)
+
+    @staticmethod
+    async def handle_message_update(
+        ws: WebSocket,
+        user: Users,
+        session: AsyncSession,
+        data: MessageUpdateContentRequest,
+        **kwargs,
+    ):
+        """Обработчик редактирования сообщения"""
+        result = await WebsocketService.process_message_update(
+            sender_user=user,
+            message_data=data.message,
             session=session,
         )
         await ws.send_json(result)

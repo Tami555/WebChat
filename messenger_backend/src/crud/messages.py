@@ -47,6 +47,12 @@ class MessageCRUD:
         return message
 
     @staticmethod
+    async def update_message(message: Messages, session: AsyncSession) -> Messages:
+        """Обновление сообщения"""
+        await session.commit()
+        return message
+
+    @staticmethod
     async def create_message_statuses(
         message: Messages,
         read_users_ids: Iterable[UUID],

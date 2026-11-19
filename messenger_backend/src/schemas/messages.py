@@ -1,6 +1,6 @@
 import datetime
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from fastapi import Form
 
 from .enums import MessageType, ChatType
@@ -65,6 +65,65 @@ class MessageCreateRequest(BaseModel):
             file_url=file_url,
             created_at=created_at,
         )
+
+
+class MessageUpdateRequest(BaseModel):
+    """Схема редактирования сообщения"""
+
+    id: UUID
+    content: str | None = None
+    content_delete: bool | None = None
+    reply_message_id: UUID | None = None
+    reply_message_delete: bool | None = None
+    sticker_id: UUID | None = None
+    file_url: str | None = None
+    file_delete: bool | None = None
+
+    @staticmethod
+    def update_message_by_form(
+        id: UUID = Form(...),
+        content: str | None = Form(default=None),
+        content_delete: bool | None = Form(default=None),
+        reply_message_id: UUID | None = Form(default=None),
+        reply_message_delete: bool | None = Form(default=None),
+        sticker_id: UUID | None = Form(default=None),
+        file_url: str | None = Form(default=None),
+        file_delete: bool | None = Form(default=None),
+    ) -> "MessageUpdateRequest":
+        return MessageUpdateRequest(
+            id=id,
+            content=content,
+            content_delete=content_delete,
+            reply_message_id=reply_message_id,
+            reply_message_delete=reply_message_delete,
+            sticker_id=sticker_id,
+            file_url=file_url,
+            file_delete=file_delete,
+        )
+
+    @model_validator(mode="after")
+    def check_delete_flags(self):
+        """Проверка, что флаги *_delete должны быть либо True либо None"""
+        for field in ["content_delete", "reply_message_delete", "file_delete"]:
+            val = getattr(self, field)
+            if val is False:
+                setattr(self, field, None)
+        return self
+
+
+class MessageUpdateResponse(BaseModel):
+    """Ответ на редактирование сообщения"""
+
+    id: UUID
+    chat_id: UUID
+    type: MessageType = MessageType.TEXT
+    content: str | None = None
+    content_delete: bool | None = None
+    reply_message_id: UUID | None = None
+    reply_message_delete: bool | None = None
+    sticker_id: UUID | None = None
+    file_url: str | None = None
+    file_delete: bool | None = None
 
 
 class SystemMessageResponse(BaseModel):

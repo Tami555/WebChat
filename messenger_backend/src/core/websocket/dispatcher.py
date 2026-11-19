@@ -35,6 +35,10 @@ class WebSocketDispatcher:
                 WebSocketHandlers.handle_message,
                 schemas.MessageContentRequest,
             ),
+            WebSocketMessageType.UPDATE_MESSAGE: (
+                WebSocketHandlers.handle_message_update,
+                schemas.MessageUpdateContentRequest,
+            ),
         }
         # Дефолтный обработчик "message"
         self._default_handler = WebSocketHandlers.handle_message

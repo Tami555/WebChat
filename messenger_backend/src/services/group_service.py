@@ -261,7 +261,7 @@ class GroupService:
 
         # Удаляем старую, сохраняем новую
         if group.avatar_url:
-            await FileService.delete_group_avatar(group.avatar_url)
+            await FileService.delete_file(group.avatar_url)
         avatar_group = await FileService.upload_group_avatar(
             group_id=group.id,
             avatar=avatar,
@@ -279,7 +279,7 @@ class GroupService:
         await GroupService.check_user_is_admin(user.id, group, session)
 
         if group.avatar_url:
-            await FileService.delete_group_avatar(group.avatar_url)
+            await FileService.delete_file(group.avatar_url)
             group = await GroupCRUD.update_group_avatar_url(group, None, session)
         return group
 
@@ -432,7 +432,7 @@ class GroupService:
         )
         # Удаляем аву группы
         if group.avatar_url:
-            await FileService.delete_group_avatar(group.avatar_url)
+            await FileService.delete_file(group.avatar_url)
 
         # Удаляем группу
         await GroupCRUD.delete_group(group_id, session)

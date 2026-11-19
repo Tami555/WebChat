@@ -3,11 +3,7 @@ from fastapi import UploadFile
 from pathlib import Path
 
 from src.core.config import get_settings
-from src.schemas import (
-    UploadMessageFileRequest,
-    DownloadMessageFileRequest,
-    DeleteMessageFileRequest,
-)
+from src.schemas import UploadMessageFileRequest
 from src.utils.files import (
     get_file_type_for_message,
     get_file_manager,
@@ -62,25 +58,6 @@ class FileService:
         return save_file_url
 
     @staticmethod
-    async def download_message_file(
-        download_data: DownloadMessageFileRequest,
-    ) -> tuple[bytes, str, str]:
-        """Скачивание файла сообщения (содержимое файла, content_type, имя_файла)"""
-        # Скачиваем файл
-        file_manager = get_file_manager()
-        file_path = Path(download_data.file_path)
-
-        return await file_manager.download_file(file_path)
-
-    @staticmethod
-    async def delete_message_file(delete_data: DeleteMessageFileRequest) -> bool:
-        """Удаление файла сообщения"""
-        # Удаляем файл
-        file_manager = get_file_manager()
-        file_path = Path(delete_data.file_path)
-        return await file_manager.delete_file(file_path)
-
-    @staticmethod
     async def upload_group_avatar(
         group_id: UUID,
         avatar: UploadFile,
@@ -117,20 +94,20 @@ class FileService:
         return await file_manager.save_file(file_path=file_path, file=avatar)
 
     @staticmethod
-    async def delete_group_avatar(avatar_url: str | None) -> bool:
-        """Удаление аватарки группы"""
-        if not avatar_url:
-            return False
+    async def download_message_file(
+        download_file_url: str | None,
+    ) -> tuple[bytes, str, str]:
+        """Скачивание файла сообщения (содержимое файла, content_type, имя_файла)"""
         file_manager = get_file_manager()
-        return await file_manager.delete_file(Path(avatar_url))
+        return await file_manager.download_file(Path(download_file_url))
 
     @staticmethod
-    async def delete_user_avatar(avatar_url: str | None) -> bool:
-        """Удаление аватарки пользователя"""
-        if not avatar_url:
+    async def delete_file(file_url: str | None) -> bool:
+        """Удаление файла"""
+        if not file_url:
             return False
         file_manager = get_file_manager()
-        return await file_manager.delete_file(Path(avatar_url))
+        return await file_manager.delete_file(Path(file_url))
 
     @staticmethod
     async def delete_all_chat_files(chat_id: UUID) -> bool:

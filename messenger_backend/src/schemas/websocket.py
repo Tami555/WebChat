@@ -4,7 +4,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field, ConfigDict
 
 from src.schemas.enums import WebSocketMessageType, ChatType
-from .messages import MessageCreateRequest
+from .messages import MessageCreateRequest, MessageUpdateRequest
 
 
 class WebSocketMessageRequest(BaseModel):
@@ -64,6 +64,15 @@ class MessageContentRequest(WebSocketMessageRequest):
 
     type: Literal[WebSocketMessageType.MESSAGE] = WebSocketMessageType.MESSAGE
     message: MessageCreateRequest
+
+
+class MessageUpdateContentRequest(WebSocketMessageRequest):
+    """Схема WebSocket сообщения редактирования сообщения"""
+
+    type: Literal[WebSocketMessageType.UPDATE_MESSAGE] = (
+        WebSocketMessageType.UPDATE_MESSAGE
+    )
+    message: MessageUpdateRequest
 
 
 class BroadcastResult(BaseModel):

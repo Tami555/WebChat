@@ -8,6 +8,7 @@ from src.schemas.enums import ChatType
 from src.schemas import (
     MessageCreateRequest,
     MessageResponse,
+    MessageUpdateRequest,
     TypingStatusResponse,
     SystemMessageCreateRequest,
     SystemMessageResponse,
@@ -34,6 +35,7 @@ class WebsocketService:
         message_response,
         session: AsyncSession,
         sender_username: str | None = None,
+        exclude_unset: bool = False,
     ) -> BroadcastResult:
         """
         Рассылка сообщения участникам чата.
@@ -57,7 +59,7 @@ class WebsocketService:
 
             success = await websocket_manager.send_to_user(
                 to_username=username,
-                data=message_response.model_dump_json(),
+                data=message_response.model_dump_json(exclude_unset=exclude_unset),
             )
             if success:
                 delivered_to.add(username)
@@ -139,6 +141,32 @@ class WebsocketService:
             )
 
         return message_response.model_dump_json()
+
+    @staticmethod
+    async def process_message_update(
+        sender_user: Users,
+        message_data: MessageUpdateRequest,
+        session: AsyncSession,
+    ) -> str:
+        """Изменить сообщение и разослать изменение участникам чата"""
+        message_response = await MessageService.update_message(
+            user=sender_user,
+            session=session,
+            message_data=message_data,
+        )
+        chat_id, chat_type = await MessageService.get_message_chat(
+            message_data.id, session
+        )
+
+        await WebsocketService._broadcast_to_chat_participants(
+            chat_id=chat_id,
+            chat_type=chat_type,
+            message_response=message_response,
+            session=session,
+            sender_username=sender_user.username,
+            exclude_unset=True,
+        )
+        return message_response.model_dump_json(exclude_unset=True)
 
     @staticmethod
     async def process_system_message(

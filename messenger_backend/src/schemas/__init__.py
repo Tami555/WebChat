@@ -15,6 +15,8 @@ __all__ = (
     "ShortMessageResponse",
     "MessageResponse",
     "MessageCreateRequest",
+    "MessageUpdateRequest",
+    "MessageUpdateResponse",
     "SystemMessageResponse",
     "SystemMessageCreateRequest",
     "SaveMessageFileRequest",
@@ -45,6 +47,7 @@ __all__ = (
     "PingMessageRequest",
     "PongMessageResponse",
     "MessageContentRequest",
+    "MessageUpdateContentRequest",
     "BroadcastResult",
 )
 
@@ -70,6 +73,8 @@ from .messages import (
     ShortMessageResponse,
     MessageResponse,
     MessageCreateRequest,
+    MessageUpdateRequest,
+    MessageUpdateResponse,
     SystemMessageResponse,
     SystemMessageCreateRequest,
 )
@@ -105,5 +110,6 @@ from .websocket import (
     PingMessageRequest,
     PongMessageResponse,
     MessageContentRequest,
+    MessageUpdateContentRequest,
     BroadcastResult,
 )
