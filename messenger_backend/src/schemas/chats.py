@@ -1,6 +1,15 @@
 from uuid import UUID
 from pydantic import BaseModel
+
 from .messages import ShortMessageResponse
+from .enums import ChatType
+
+
+class ChatRequest(BaseModel):
+    """Схема запроса чата"""
+
+    chat_id: UUID
+    chat_type: ChatType
 
 
 class ChatResponse(BaseModel):

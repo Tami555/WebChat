@@ -54,7 +54,7 @@ class MessageCRUD:
 
     @staticmethod
     async def create_message_statuses(
-        message: Messages,
+        message_id: UUID,
         read_users_ids: Iterable[UUID],
         not_read_users_ids: Iterable[UUID],
         read_at: datetime.datetime,
@@ -65,7 +65,7 @@ class MessageCRUD:
         for user_id in read_users_ids:
             statuses.append(
                 MessageStatuses(
-                    message_id=message.id,
+                    message_id=message_id,
                     user_id=user_id,
                     is_read=True,
                     read_at=read_at,
@@ -74,7 +74,7 @@ class MessageCRUD:
         for user_id in not_read_users_ids:
             statuses.append(
                 MessageStatuses(
-                    message_id=message.id, user_id=user_id, is_read=False, read_at=None
+                    message_id=message_id, user_id=user_id, is_read=False, read_at=None
                 )
             )
         if statuses:

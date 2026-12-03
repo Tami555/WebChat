@@ -1,5 +1,6 @@
 import datetime
 from uuid import UUID
+from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from fastapi import Form
 
@@ -116,14 +117,7 @@ class MessageUpdateResponse(BaseModel):
 
     id: UUID
     chat_id: UUID
-    type: MessageType = MessageType.TEXT
-    content: str | None = None
-    content_delete: bool | None = None
-    reply_message_id: UUID | None = None
-    reply_message_delete: bool | None = None
-    sticker_id: UUID | None = None
-    file_url: str | None = None
-    file_delete: bool | None = None
+    changes: dict[str, Any]  # только изменившиеся поля
 
 
 class SystemMessageResponse(BaseModel):

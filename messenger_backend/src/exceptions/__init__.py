@@ -21,6 +21,8 @@ __all__ = (
     "GroupIsPrivateError",
     "UserIsNotGroupCreatorError",
     "AlreadyGroupCreatorError",
+    "EmptyGroupUpdateError",
+    "InvalidGroupAvatarUrlError",
     "DialogAlreadyExistsError",
     "DialogWithOneUserError",
     "DialogNotFoundError",
@@ -42,7 +44,7 @@ __all__ = (
     "ContradictoryMessageUpdateError",
     "UnsupportedChatTypeError",
     "StickerNotFoundError",
-    "WebSocketMessageTypeNotFoundError",
+    "WebSocketCommandTypeNotFoundError",
 )
 
 
@@ -72,6 +74,8 @@ from .errors.groups import (
     GroupIsPrivateError,
     UserIsNotGroupCreatorError,
     AlreadyGroupCreatorError,
+    EmptyGroupUpdateError,
+    InvalidGroupAvatarUrlError,
 )
 from .errors.dialogs import (
     DialogAlreadyExistsError,
@@ -100,4 +104,4 @@ from .errors.messages import (
 )
 from .errors.chats import UnsupportedChatTypeError
 from .errors.stickers import StickerNotFoundError
-from .errors.websocket import WebSocketMessageTypeNotFoundError
+from .errors.websocket import WebSocketCommandTypeNotFoundError

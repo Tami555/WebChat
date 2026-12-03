@@ -8,12 +8,21 @@ from src.schemas import (
     ChatResponse,
     CreateGroupWithMembersRequest,
     GroupResponse,
+    ShortGroupResponse,
+    ShortUserInGroupResponse,
     UserInGroupResponse,
     UpdateGroupRequest,
+    UpdateGroupResponse,
+    DeleteGroupResponse,
     AddGroupMembersRequest,
+    AddGroupMembersResponse,
+    RemoveGroupMembersResponse,
     UpdateMemberRoleRequest,
-    SystemMessageCreateRequest,
+    UpdateMemberRoleResponse,
     TransferOwnershipRequest,
+    TransferOwnershipResponse,
+    JoinGroupResponse,
+    LeaveGroupResponse,
     MediaResponse,
 )
 from src.schemas.enums import MessageType, ChatType, GroupMemberRole, AvailableMediaType
@@ -47,7 +56,7 @@ class GroupService:
         return group
 
     @staticmethod
-    async def get_group_with_members(group_id: UUID, session: AsyncSession):
+    async def get_group_with_members(group_id: UUID, session: AsyncSession) -> Groups:
         """Получение группы с участниками"""
         group = await GroupCRUD.get_group_with_members(group_id, session)
         if group is None:
@@ -78,6 +87,24 @@ class GroupService:
             raise UserIsNotGroupAdminError()
 
     @staticmethod
+    async def get_group_members_username(
+        group_id: UUID, session: AsyncSession
+    ) -> set[str]:
+        """Получение username-участников группы"""
+        group = await GroupService.get_group_with_members(group_id, session)
+        return {member.member.username for member in group.group_members}
+
+    @staticmethod
+    async def update_group_last_message(
+        group_id: UUID,
+        last_message: Messages,
+        session: AsyncSession,
+    ) -> None:
+        """Обновление последнего сообщения в группе"""
+        group = await GroupService.get_group_by_id(group_id, session)
+        await GroupCRUD.set_last_message(group, last_message, session)
+
+    @staticmethod
     async def get_groups_by_user(
         user: Users, session: AsyncSession
     ) -> list[ChatResponse]:
@@ -99,37 +126,12 @@ class GroupService:
         return chats
 
     @staticmethod
-    async def get_group_members_username(
-        group_id: UUID, session: AsyncSession
-    ) -> set[str]:
-        """Получение username-участников группы"""
-        group = await GroupService.get_group_with_members(group_id, session)
-        return {member.member.username for member in group.group_members}
-
-    @staticmethod
-    async def send_system_message_about_group(
-        group_id: UUID, content: str, session: AsyncSession
-    ) -> None:
-        """Отправка системного сообщения об изменении в группе"""
-        from src.core.websocket.service import WebsocketService
-
-        message = SystemMessageCreateRequest(
-            chat_id=group_id,
-            chat_type=ChatType.GROUP,
-            content=content,
-        )
-        await WebsocketService.process_system_message(
-            system_message_data=message,
-            session=session,
-        )
-
-    @staticmethod
     async def create_group(
         creator: Users,
         create_group_data: CreateGroupWithMembersRequest,
         avatar: UploadFile | None,
         session: AsyncSession,
-    ) -> Groups:
+    ) -> ShortGroupResponse:
         """Создание группы с участниками"""
         group_data = create_group_data.model_dump(exclude={"members"})
         group_data["created_by"] = creator.id
@@ -162,17 +164,7 @@ class GroupService:
                 avatar_url=saved_url,
                 session=session,
             )
-        return new_group
-
-    @staticmethod
-    async def update_group_last_message(
-        group_id: UUID,
-        last_message: Messages,
-        session: AsyncSession,
-    ):
-        """Обновление последнего сообщения в группе"""
-        group = await GroupService.get_group_by_id(group_id, session)
-        await GroupCRUD.set_last_message(group, last_message, session)
+        return ShortGroupResponse.model_validate(new_group)
 
     @staticmethod
     async def get_group_detail(
@@ -237,16 +229,23 @@ class GroupService:
         group_id: UUID,
         update_data: UpdateGroupRequest,
         session: AsyncSession,
-    ) -> Groups:
+    ) -> UpdateGroupResponse:
         """Обновление текстовой информации о группе (только админ)"""
         group = await GroupService.get_group_by_id(group_id, session)
         await GroupService.check_user_is_admin(user.id, group, session)
 
+        changes = {}
         update_dict = update_data.model_dump(exclude_unset=True)
+
         if not update_dict:
             return group
 
-        return await GroupCRUD.update_group(group, update_dict, session)
+        for field, value in update_dict.items():
+            setattr(group, field, value)
+            changes[field] = value
+
+        await GroupCRUD.update_group(group, session)
+        return UpdateGroupResponse(group_id=group_id, changes=changes)
 
     @staticmethod
     async def update_group_avatar(
@@ -269,6 +268,35 @@ class GroupService:
         return await GroupCRUD.update_group_avatar_url(group, avatar_group, session)
 
     @staticmethod
+    async def upload_group_avatar(
+        user: Users,
+        group_id: UUID,
+        avatar: UploadFile,
+        session: AsyncSession,
+    ) -> str:
+        """Загрузка файла аватарки группы БЕЗ привязки к группе (только админ).
+        Привязка выполняется отдельно с avatar_url."""
+        group = await GroupService.get_group_by_id(group_id, session)
+        await GroupService.check_user_is_admin(user.id, group, session)
+        return await FileService.upload_group_avatar(group_id=group.id, avatar=avatar)
+
+    @staticmethod
+    async def set_group_avatar_url(
+        user: Users,
+        group_id: UUID,
+        avatar_url: str,
+        session: AsyncSession,
+    ) -> Groups:
+        """Привязка уже загруженной аватарки к группе (только админ)"""
+        group = await GroupService.get_group_by_id(group_id, session)
+        await GroupService.check_user_is_admin(user.id, group, session)
+        FileService.check_avatar_url_belongs_to_group(group_id, avatar_url)
+
+        if group.avatar_url and group.avatar_url != avatar_url:
+            await FileService.delete_file(group.avatar_url)
+        return await GroupCRUD.update_group_avatar_url(group, avatar_url, session)
+
+    @staticmethod
     async def delete_group_avatar(
         user: Users,
         group_id: UUID,
@@ -284,139 +312,12 @@ class GroupService:
         return group
 
     @staticmethod
-    async def add_members(
-        user: Users,
-        group_id: UUID,
-        data: AddGroupMembersRequest,
-        session: AsyncSession,
-    ) -> None:
-        """Добавление участников (только админ)"""
-        group = await GroupService.get_group_with_members(group_id, session)
-        await GroupService.check_user_is_admin(user.id, group, session)
-        # Проверяем, что пользователи существуют
-        await UserService.check_users_exist(data.members, session)
-
-        # Фильтруем тех, кто уже в группе
-        existing_members = {m.user_id for m in group.group_members}
-        for uid in data.members:
-            if uid in existing_members:
-                raise MemberAlreadyExistsError(uid)
-
-        await GroupCRUD.add_members(group_id, data.members, session)
-
-        # Отправка системного сообщения
-        new_users = await UserService.get_users_by_ids(data.members, session)
-        for new_user in new_users:
-            content = f"{new_user.username} добавлен(а) в группу"
-            await GroupService.send_system_message_about_group(
-                group_id, content, session
-            )
-
-    @staticmethod
-    async def remove_member(
-        user: Users,
-        group_id: UUID,
-        target_user_id: UUID,
-        session: AsyncSession,
-    ) -> None:
-        """Удаление участника (только админ)"""
-        group = await GroupService.get_group_by_id(group_id, session)
-        await GroupService.check_user_is_admin(user.id, group, session)
-
-        # Проверяем, есть ли такой участник
-        target_member = await GroupCRUD.get_group_member(
-            group_id, target_user_id, session
-        )
-        if not target_member:
-            raise GroupMemberNotFoundError()
-
-        # Защита создателя
-        if target_user_id == group.created_by:
-            raise CannotModifyGroupCreatorError()
-
-        await GroupCRUD.remove_member(group_id, target_user_id, session)
-
-        # Отправка системного сообщения
-        removed_user = await UserCRUD.get_user_by_id(target_user_id, session)
-        content = f"{removed_user.username} исключен(а) из группы"
-        await GroupService.send_system_message_about_group(group_id, content, session)
-
-    @staticmethod
-    async def update_member_role(
-        user: Users,
-        group_id: UUID,
-        target_user_id: UUID,
-        data: UpdateMemberRoleRequest,
-        session: AsyncSession,
-    ) -> None:
-        """Изменение роли участника (только админ)"""
-        group = await GroupService.get_group_by_id(group_id, session)
-        await GroupService.check_user_is_admin(user.id, group, session)
-
-        target_member = await GroupCRUD.get_group_member(
-            group_id, target_user_id, session
-        )
-        if not target_member:
-            raise GroupMemberNotFoundError()
-
-        # Защита создателя
-        if target_user_id == group.created_by:
-            raise CannotModifyGroupCreatorError()
-
-        await GroupCRUD.update_member_role(group_id, target_user_id, data.role, session)
-
-    @staticmethod
-    async def join_public_group(
-        user: Users,
-        group_id: UUID,
-        session: AsyncSession,
-    ) -> None:
-        """Самостоятельное присоединение к публичной группе"""
-        group = await GroupService.get_group_with_members(group_id, session)
-        if group.is_private:
-            raise GroupIsPrivateError()
-
-        # Проверка, что ещё не в группе
-        existing = await GroupCRUD.get_group_member(group_id, user.id, session)
-        if existing:
-            raise MemberAlreadyExistsError()
-
-        await GroupCRUD.add_members(group_id, [user.id], session)
-
-        # Отправка системного сообщения
-        content = f"{user.username} присоединился(ась) к группе"
-        await GroupService.send_system_message_about_group(group_id, content, session)
-
-    @staticmethod
-    async def leave_group(
-        user: Users,
-        group_id: UUID,
-        session: AsyncSession,
-    ) -> None:
-        """Самостоятельный выход из группы"""
-        group = await GroupService.get_group_by_id(group_id, session)
-
-        member = await GroupCRUD.get_group_member(group_id, user.id, session)
-        if not member:
-            raise UserIsNotGroupMemberError()
-
-        # Защита создателя
-        if user.id == group.created_by:
-            raise CannotModifyGroupCreatorError()
-
-        await GroupCRUD.remove_member(group_id, user.id, session)
-
-        # Отправка системного сообщения
-        content = f"{user.username} покинул(а) группу"
-        await GroupService.send_system_message_about_group(group_id, content, session)
-
-    @staticmethod
     async def delete_group(
         user: Users,
         group_id: UUID,
         session: AsyncSession,
-    ) -> int:
-        """Полное удаление группы (только создатель). Возвращает количество удалённых сообщений."""
+    ) -> DeleteGroupResponse:
+        """Полное удаление группы (только создатель)"""
         from src.services.chat_service import ChatService
 
         group = await GroupService.get_group_by_id(group_id, session)
@@ -436,7 +337,126 @@ class GroupService:
 
         # Удаляем группу
         await GroupCRUD.delete_group(group_id, session)
-        return deleted_msgs
+        return DeleteGroupResponse(group_id=group_id, deleted_messages=deleted_msgs)
+
+    @staticmethod
+    async def add_members(
+        user: Users,
+        group_id: UUID,
+        data: AddGroupMembersRequest,
+        session: AsyncSession,
+    ) -> AddGroupMembersResponse:
+        """Добавление участников (только админ). Возвращает добавленных пользователей"""
+        group = await GroupService.get_group_with_members(group_id, session)
+        await GroupService.check_user_is_admin(user.id, group, session)
+        # Проверяем, что пользователи существуют
+        await UserService.check_users_exist(data.members, session)
+
+        # Фильтруем тех, кто уже в группе
+        existing_members = {m.user_id for m in group.group_members}
+        for uid in data.members:
+            if uid in existing_members:
+                raise MemberAlreadyExistsError(uid)
+
+        members = await UserService.get_users_by_ids(data.members, session)
+        await GroupCRUD.add_members(group_id, data.members, session)
+        return AddGroupMembersResponse(members=members)
+
+    @staticmethod
+    async def remove_member(
+        user: Users,
+        group_id: UUID,
+        target_user_id: UUID,
+        session: AsyncSession,
+    ) -> RemoveGroupMembersResponse:
+        """Удаление участника (только админ). Возвращает удаленного пользователя"""
+        group = await GroupService.get_group_by_id(group_id, session)
+        await GroupService.check_user_is_admin(user.id, group, session)
+
+        # Проверяем, есть ли такой участник
+        target_member = await GroupCRUD.get_group_member(
+            group_id, target_user_id, session
+        )
+        if not target_member:
+            raise GroupMemberNotFoundError()
+
+        # Защита создателя
+        if target_user_id == group.created_by:
+            raise CannotModifyGroupCreatorError()
+
+        removed_user = await UserService.get_user_by_id(target_user_id, session)
+        await GroupCRUD.remove_member(group_id, target_user_id, session)
+        return RemoveGroupMembersResponse(group_id=group_id, user=removed_user)
+
+    @staticmethod
+    async def update_member_role(
+        user: Users,
+        group_id: UUID,
+        target_user_id: UUID,
+        data: UpdateMemberRoleRequest,
+        session: AsyncSession,
+    ) -> UpdateMemberRoleResponse:
+        """Изменение роли участника (только админ). Возвращает пользователя"""
+        group = await GroupService.get_group_by_id(group_id, session)
+        await GroupService.check_user_is_admin(user.id, group, session)
+
+        target_member = await GroupCRUD.get_group_member(
+            group_id, target_user_id, session
+        )
+        if not target_member:
+            raise GroupMemberNotFoundError()
+
+        # Защита создателя
+        if target_user_id == group.created_by:
+            raise CannotModifyGroupCreatorError()
+
+        await GroupCRUD.update_member_role(group_id, target_user_id, data.role, session)
+
+        user = await UserService.get_user_by_id(target_user_id, session)
+        user_response = ShortUserInGroupResponse(
+            username=user.username, role=target_member.role
+        )
+
+        return UpdateMemberRoleResponse(group_id=group_id, user=user_response)
+
+    @staticmethod
+    async def join_public_group(
+        user: Users,
+        group_id: UUID,
+        session: AsyncSession,
+    ) -> JoinGroupResponse:
+        """Самостоятельное присоединение к публичной группе"""
+        group = await GroupService.get_group_with_members(group_id, session)
+        if group.is_private:
+            raise GroupIsPrivateError()
+
+        # Проверка, что ещё не в группе
+        existing = await GroupCRUD.get_group_member(group_id, user.id, session)
+        if existing:
+            raise MemberAlreadyExistsError()
+
+        await GroupCRUD.add_members(group_id, [user.id], session)
+        return JoinGroupResponse(group_id=group_id)
+
+    @staticmethod
+    async def leave_group(
+        user: Users,
+        group_id: UUID,
+        session: AsyncSession,
+    ) -> LeaveGroupResponse:
+        """Самостоятельный выход из группы"""
+        group = await GroupService.get_group_by_id(group_id, session)
+
+        member = await GroupCRUD.get_group_member(group_id, user.id, session)
+        if not member:
+            raise UserIsNotGroupMemberError()
+
+        # Защита создателя
+        if user.id == group.created_by:
+            raise CannotModifyGroupCreatorError()
+
+        await GroupCRUD.remove_member(group_id, user.id, session)
+        return LeaveGroupResponse(group_id=group_id)
 
     @staticmethod
     async def transfer_ownership(
@@ -444,42 +464,41 @@ class GroupService:
         group_id: UUID,
         data: TransferOwnershipRequest,
         session: AsyncSession,
-    ) -> Groups:
-        """Передача прав создателя группы"""
+    ) -> TransferOwnershipResponse:
+        """Передача прав создателя группы. Возвращает (группа, новый создатель)"""
         group = await GroupService.get_group_by_id(group_id, session)
 
         if group.created_by != user.id:
             raise UserIsNotGroupCreatorError()
 
         # Проверка: нельзя передать права самому себе
-        if data.new_creator_id == user.id:
+        if data.new_owner_id == user.id:
             raise AlreadyGroupCreatorError()
 
         # Проверка: новый создатель — участник группы
         new_member = await GroupCRUD.get_group_member(
-            group_id, data.new_creator_id, session
+            group_id, data.new_owner_id, session
         )
         if not new_member:
             raise GroupMemberNotFoundError()
 
         # Передача прав
-        updated_group = await GroupCRUD.transfer_ownership(
+        await GroupCRUD.transfer_ownership(
             group=group,
-            new_creator_id=data.new_creator_id,
+            new_owner_id=data.new_owner_id,
             session=session,
         )
-
         # Роль нового создателя - админ
         await GroupCRUD.update_member_role(
             group_id=group_id,
-            user_id=data.new_creator_id,
+            user_id=data.new_owner_id,
             new_role=GroupMemberRole.ADMIN,
             session=session,
         )
 
-        # Системное сообщение
-        new_creator_user = await UserCRUD.get_user_by_id(data.new_creator_id, session)
-        content = f"{user.username} передал(а) права создателя группы пользователю {new_creator_user.username}"
-        await GroupService.send_system_message_about_group(group_id, content, session)
-
-        return updated_group
+        new_creator_user = await UserService.get_user_by_id(data.new_owner_id, session)
+        return TransferOwnershipResponse(
+            group_id=group_id,
+            old_owner_username=user.username,
+            new_owner_username=new_creator_user.username,
+        )

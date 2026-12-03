@@ -37,9 +37,3 @@ class DownloadMessageFileRequest(BaseModel):
     file_path: str
     chat_id: UUID
     chat_type: ChatType
-
-
-class DeleteMessageFileRequest(DownloadMessageFileRequest):
-    """Схема удаления файла"""
-
-    pass

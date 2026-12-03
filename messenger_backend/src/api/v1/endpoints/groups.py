@@ -11,9 +11,17 @@ from src.schemas import (
     CreateGroupWithMembersRequest,
     ChatResponse,
     UpdateGroupRequest,
+    UpdateGroupResponse,
+    DeleteGroupResponse,
     AddGroupMembersRequest,
+    AddGroupMembersResponse,
+    RemoveGroupMembersResponse,
     UpdateMemberRoleRequest,
+    UpdateMemberRoleResponse,
     TransferOwnershipRequest,
+    TransferOwnershipResponse,
+    JoinGroupResponse,
+    LeaveGroupResponse,
 )
 from src.services import GroupService
 
@@ -29,7 +37,7 @@ async def get_group_chats(
     return await GroupService.get_groups_by_user(user=user, session=session)
 
 
-@router.post("/create", response_model=ShortGroupResponse)
+@router.post("/create/dev", response_model=ShortGroupResponse)
 async def create_group(
     data: CreateGroupWithMembersRequest = Depends(
         CreateGroupWithMembersRequest.create_group_by_form
@@ -37,15 +45,14 @@ async def create_group(
     avatar: UploadFile | None = None,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Создать группу с участниками"""
-    new_group = await GroupService.create_group(
+) -> ShortGroupResponse:
+    """Создать группу с участниками (для разработчиков)"""
+    return await GroupService.create_group(
         creator=user,
         create_group_data=data,
         avatar=avatar,
         session=session,
     )
-    return new_group
 
 
 @router.get("/{group_id}", response_model=GroupResponse)
@@ -58,14 +65,14 @@ async def get_group_by_id(
     return await GroupService.get_group_detail(user.id, group_id, session)
 
 
-@router.patch("/{group_id}", response_model=ShortGroupResponse)
+@router.patch("/{group_id}/dev", response_model=UpdateGroupResponse)
 async def update_group_info(
     group_id: UUID,
     data: UpdateGroupRequest,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Редактировать название, описание и приватность группы (только админ)"""
+) -> UpdateGroupResponse:
+    """Редактировать название, описание и приватность группы (для разработчиков)"""
     return await GroupService.update_group_info(
         user=user,
         group_id=group_id,
@@ -74,84 +81,86 @@ async def update_group_info(
     )
 
 
-@router.delete("/{group_id}")
+@router.delete("/{group_id}/dev", response_model=DeleteGroupResponse)
 async def delete_group(
     group_id: UUID,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Полностью удалить группу (только создатель)"""
-    deleted_messages = await GroupService.delete_group(user, group_id, session)
-    return {"status": "ok", "deleted_messages": deleted_messages}
+) -> DeleteGroupResponse:
+    """Полностью удалить группу (для разработчиков)"""
+    return await GroupService.delete_group(user, group_id, session)
 
 
-@router.post("/{group_id}/members")
+@router.post("/{group_id}/members/dev", response_model=AddGroupMembersResponse)
 async def add_group_members(
     group_id: UUID,
     data: AddGroupMembersRequest,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Добавить участников в группу"""
-    await GroupService.add_members(user, group_id, data, session)
-    return {"status": "ok"}
+) -> AddGroupMembersResponse:
+    """Добавить участников в группу (для разработчиков)"""
+    return await GroupService.add_members(user, group_id, data, session)
 
 
-@router.delete("/{group_id}/members/{target_user_id}")
+@router.delete(
+    "/{group_id}/members/{target_user_id}/dev",
+    response_model=RemoveGroupMembersResponse,
+)
 async def remove_group_member(
     group_id: UUID,
     target_user_id: UUID,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Удалить участника из группы"""
-    await GroupService.remove_member(user, group_id, target_user_id, session)
-    return {"status": "ok"}
+) -> RemoveGroupMembersResponse:
+    """Удалить участника из группы (для разработчиков)"""
+    return await GroupService.remove_member(user, group_id, target_user_id, session)
 
 
-@router.put("/{group_id}/members/{target_user_id}/role")
+@router.put(
+    "/{group_id}/members/{target_user_id}/role/dev",
+    response_model=UpdateMemberRoleResponse,
+)
 async def update_group_member_role(
     group_id: UUID,
     target_user_id: UUID,
     data: UpdateMemberRoleRequest,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Изменить роль участника группы"""
-    await GroupService.update_member_role(user, group_id, target_user_id, data, session)
-    return {"status": "ok"}
+) -> UpdateMemberRoleResponse:
+    """Изменить роль участника группы (для разработчиков)"""
+    return await GroupService.update_member_role(
+        user, group_id, target_user_id, data, session
+    )
 
 
-@router.post("/{group_id}/join")
+@router.post("/{group_id}/join/dev", response_model=JoinGroupResponse)
 async def join_group(
     group_id: UUID,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Присоединиться к публичной группе"""
-    await GroupService.join_public_group(user, group_id, session)
-    return {"status": "ok"}
+) -> JoinGroupResponse:
+    """Присоединиться к публичной группе (для разработчиков)"""
+    return await GroupService.join_public_group(user, group_id, session)
 
 
-@router.delete("/{group_id}/leave")
+@router.delete("/{group_id}/leave/dev", response_model=LeaveGroupResponse)
 async def leave_group(
     group_id: UUID,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Выйти из группы"""
-    await GroupService.leave_group(user, group_id, session)
-    return {"status": "ok"}
+) -> LeaveGroupResponse:
+    """Выйти из группы (для разработчиков)"""
+    return await GroupService.leave_group(user, group_id, session)
 
 
-@router.post("/{group_id}/transfer-owner", response_model=ShortGroupResponse)
+@router.post("/{group_id}/transfer-owner/dev", response_model=TransferOwnershipResponse)
 async def transfer_group_ownership(
     group_id: UUID,
     data: TransferOwnershipRequest,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Передать права создателя группы другому участнику"""
+) -> TransferOwnershipResponse:
+    """Передать права создателя группы другому участнику (для разработчиков)"""
     return await GroupService.transfer_ownership(
         user=user,
         group_id=group_id,

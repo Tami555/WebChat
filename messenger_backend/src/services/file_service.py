@@ -14,6 +14,7 @@ from src.exceptions import (
     NotCorrectMessageTypeForFileTypeError,
     InvalidAvatarFileError,
     FileSizeTooLargeError,
+    InvalidGroupAvatarUrlError,
 )
 
 
@@ -31,6 +32,15 @@ class FileService:
         # Возвращаем курсор файла в начало
         await avatar.seek(0)
         return True
+
+    @staticmethod
+    def check_avatar_url_belongs_to_group(group_id: UUID, avatar_url: str) -> None:
+        """Проверка, что url указывает на файл аватарки определенной группы"""
+        path = Path(avatar_url)
+        if path.parent != Path("avatars") / "groups" or not path.name.startswith(
+            f"{group_id}_"
+        ):
+            raise InvalidGroupAvatarUrlError()
 
     @staticmethod
     async def upload_message_file(

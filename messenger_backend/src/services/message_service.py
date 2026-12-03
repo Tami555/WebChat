@@ -1,5 +1,6 @@
 import datetime
 import logging
+from typing import Any
 from pathlib import Path
 from uuid import UUID
 from fastapi import UploadFile
@@ -19,8 +20,9 @@ from src.schemas import (
     MessageUpdateResponse,
     UploadMessageFileRequest,
     DownloadMessageFileRequest,
-    DeleteMessageFileRequest,
     SystemMessageCreateRequest,
+    SystemMessageResponse,
+    MessageResponse,
 )
 from src.utils.files import get_content_type_by_extension, get_file_type_for_message
 from src.exceptions import (
@@ -96,26 +98,11 @@ class MessageService:
         return await FileService.download_message_file(download_data.file_path)
 
     @staticmethod
-    async def delete_message_file(
-        delete_data: DeleteMessageFileRequest,
-        user: Users,
-        session: AsyncSession,
-    ) -> bool:
-        """Удаление файла сообщения"""
-        await ChatService.check_user_is_member(
-            user_id=user.id,
-            chat_id=delete_data.chat_id,
-            chat_type=delete_data.chat_type,
-            session=session,
-        )
-        return await FileService.delete_file(delete_data.file_path)
-
-    @staticmethod
     async def create_message(
         user: Users,
         session: AsyncSession,
         message_data: MessageCreateRequest,
-    ) -> Messages:
+    ) -> MessageResponse:
         """Создание сообщения в чате"""
         # Проверка, что отправитель является участником чата
         await ChatService.check_user_is_member(
@@ -186,9 +173,10 @@ class MessageService:
             last_message=created_message,
             session=session,
         )
-        return await MessageCRUD.get_message_by_id_with_relationships(
+        created_message = await MessageCRUD.get_message_by_id_with_relationships(
             created_message.id, session
         )
+        return MessageResponse.model_validate(created_message)
 
     @staticmethod
     async def update_message(
@@ -250,98 +238,104 @@ class MessageService:
             raise InvalidMessageUpdateError()
 
         # Формируем изменения
-        updated_data = MessageUpdateResponse(
-            id=message.id,
-            chat_id=message.dialog_id or message.group_id,
-            type=message.type,
-            content=message.content,
-            reply_message_id=message.reply_to_id,
-            sticker_id=message.sticker_id,
-            file_url=message.file_url,
-        )
+        new_type = message.type
+        new_content = message.content
+        new_reply_id = message.reply_to_id
+        new_sticker_id = message.sticker_id
+        new_file_url = message.file_url
 
+        # content
         if message_data.content is not None:
-            updated_data.content = message_data.content
-
+            new_content = message_data.content
         elif message_data.content_delete is True:
-            updated_data.content = None
-            updated_data.content_delete = True
+            new_content = None
 
+        # reply
         if message_data.reply_message_delete is True:
-            updated_data.reply_message_delete = True
-            updated_data.reply_message_id = None
-
+            new_reply_id = None
         elif message_data.reply_message_id is not None:
             if message_data.reply_message_id == message_data.id:
                 raise ReplyMessageCannotReferToItself()
-
-            if message_data.reply_message_id != updated_data.reply_message_id:
+            if message_data.reply_message_id != new_reply_id:
                 await MessageService.get_message_by_id(
                     message_data.reply_message_id, session
                 )
-                updated_data.reply_message_id = message_data.reply_message_id
+                new_reply_id = message_data.reply_message_id
 
-        if message_data.sticker_id is not None:
-            if message_data.sticker_id != updated_data.sticker_id:
-                await StickerService.get_sticker_by_id(message_data.sticker_id, session)
-                updated_data.sticker_id = message_data.sticker_id
+        # sticker
+        if (
+            message_data.sticker_id is not None
+            and message_data.sticker_id != new_sticker_id
+        ):
+            await StickerService.get_sticker_by_id(message_data.sticker_id, session)
+            new_sticker_id = message_data.sticker_id
 
+        # file
         old_file_url = message.file_url
         if message_data.file_delete is True:
-            if updated_data.file_url is None and updated_data.content is None:
-                raise MessageBecomeEmptyError()
-            updated_data.file_delete = True
-            updated_data.file_url = None
-            updated_data.type = MessageType.TEXT
+            new_file_url = None
+            new_type = MessageType.TEXT
+        elif (
+            message_data.file_url is not None and message_data.file_url != new_file_url
+        ):
+            new_media_type = get_file_type_for_message(
+                get_content_type_by_extension(Path(message_data.file_url).suffix)
+            )
+            if new_media_type is None:
+                raise InvalidMessageUpdateError()
+            new_file_url = message_data.file_url
+            new_type = new_media_type
 
-        elif message_data.file_url is not None:
-            if message_data.file_url != updated_data.file_url:
-                new_media_type = get_file_type_for_message(
-                    get_content_type_by_extension(Path(message_data.file_url).suffix)
-                )
-                if new_media_type is None:
-                    raise InvalidMessageUpdateError()
-
-                updated_data.file_url = message_data.file_url
-                updated_data.type = new_media_type
-
-        has_content = updated_data.content is not None and bool(
-            updated_data.content.strip()
-        )
-        has_file = updated_data.file_url is not None
-        has_sticker = updated_data.sticker_id is not None
+        # Валидация итогового состояния
+        has_content = new_content is not None and bool(new_content.strip())
+        has_file = new_file_url is not None
+        has_sticker = new_sticker_id is not None
 
         if not (has_content or has_file or has_sticker):
             raise MessageBecomeEmptyError()
-
-        if updated_data.type is MessageType.TEXT and not has_content:
+        if new_type is MessageType.TEXT and not has_content:
+            raise MessageBecomeEmptyError()
+        if new_type in AvailableMediaType and not has_file:
+            raise MessageBecomeEmptyError()
+        if new_type is MessageType.STICKER and not has_sticker:
             raise MessageBecomeEmptyError()
 
-        if updated_data.type in AvailableMediaType and not has_file:
-            raise MessageBecomeEmptyError()
+        # Реальные изменения
+        changes: dict[str, Any] = {}
+        if new_content != message.content:
+            changes["content"] = new_content
+        if new_reply_id != message.reply_to_id:
+            changes["reply_message_id"] = new_reply_id
+        if new_sticker_id != message.sticker_id:
+            changes["sticker_id"] = new_sticker_id
+        if new_file_url != message.file_url:
+            changes["file_url"] = new_file_url
+        if new_type != message.type:
+            changes["type"] = new_type
 
-        if updated_data.type is MessageType.STICKER and not has_sticker:
-            raise MessageBecomeEmptyError()
-
-        # Обновляем сообщение
-        message.content = updated_data.content
-        message.file_url = updated_data.file_url
-        message.sticker_id = updated_data.sticker_id
-        message.reply_to_id = updated_data.reply_message_id
-        message.type = updated_data.type
+        # Применяем изменения
+        for field, value in changes.items():
+            setattr(message, field, value)
         message.is_edited = True
         message.edited_at = datetime.datetime.now()
         await MessageCRUD.update_message(message, session)
 
-        # Удаляем старый файл
-        if old_file_url is not None and old_file_url != updated_data.file_url:
+        # Удаляем старый файл (если заменили/удалили)
+        if old_file_url is not None and old_file_url != new_file_url:
             deleted = await FileService.delete_file(old_file_url)
             if not deleted:
                 logger.warning(
                     "Старый файл сообщения не был найден/удален: %s", old_file_url
                 )
 
-        return updated_data
+        if not changes:
+            raise EmptyChangeMessageError()
+
+        return MessageUpdateResponse(
+            id=message.id,
+            chat_id=message.dialog_id or message.group_id,
+            changes=changes,
+        )
 
     @staticmethod
     async def update_message_for_developers(
@@ -401,7 +395,7 @@ class MessageService:
     async def create_system_message(
         session: AsyncSession,
         message_data: SystemMessageCreateRequest,
-    ) -> Messages:
+    ) -> SystemMessageResponse:
         """Создание системного сообщения (без отправителя)"""
         new_message = Messages(
             sender_id=None,
@@ -420,7 +414,7 @@ class MessageService:
             created_at=message_data.created_at,
         )
         created_message = await MessageCRUD.create_message(new_message, session)
-
+        response = SystemMessageResponse.model_validate(created_message)
         # Обновляем last_message в чате
         await ChatService.update_chat_last_message(
             chat_id=message_data.chat_id,
@@ -428,11 +422,11 @@ class MessageService:
             last_message=created_message,
             session=session,
         )
-        return created_message
+        return response
 
     @staticmethod
     async def create_message_statuses(
-        message: Messages,
+        message_id: UUID,
         read_users_ids: list[UUID],
         not_read_users_ids: list[UUID],
         read_at: datetime.datetime,
@@ -440,7 +434,7 @@ class MessageService:
     ) -> None:
         """Создание статусов чтения сообщения для участников"""
         return await MessageCRUD.create_message_statuses(
-            message=message,
+            message_id=message_id,
             read_users_ids=read_users_ids,
             not_read_users_ids=not_read_users_ids,
             read_at=read_at,
@@ -453,7 +447,7 @@ class MessageService:
         session: AsyncSession,
         message_data: MessageCreateRequest,
         message_file: UploadFile | None = None,
-    ) -> Messages:
+    ) -> MessageResponse:
         """Создание сообщения в чате для разработчиков (полностью http)"""
         # Сохраняем файл сообщения, если он есть
         if message_file is not None:

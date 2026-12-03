@@ -9,7 +9,6 @@ from src.models import Users
 from src.schemas import (
     UploadMessageFileRequest,
     DownloadMessageFileRequest,
-    DeleteMessageFileRequest,
     ShortGroupResponse,
 )
 from src.services import MessageService, GroupService
@@ -56,29 +55,34 @@ async def download_message_file(
     )
 
 
-@router.delete("/messages/delete_file")
-async def delete_message_file(
-    delete_data: DeleteMessageFileRequest,
+@router.post("/groups/{group_id}/avatar/upload")
+async def upload_group_avatar(
+    group_id: UUID,
+    avatar: UploadFile,
     user: Users = Depends(get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
 ):
-    """Удаление файла сообщения"""
-    deleted = await MessageService.delete_message_file(
-        delete_data=delete_data,
+    """
+    Загрузить файл аватарки группы (только админ), НЕ меняя саму группу.
+    Дальше клиент отправляет ws-команду group_update с полученным avatar_url.
+    """
+    avatar_url = await GroupService.upload_group_avatar(
         user=user,
+        group_id=group_id,
+        avatar=avatar,
         session=session,
     )
-    return {"deleted": deleted}
+    return {"avatar_url": avatar_url}
 
 
-@router.put("/groups/{group_id}/avatar", response_model=ShortGroupResponse)
+@router.put("/groups/{group_id}/avatar/dev", response_model=ShortGroupResponse)
 async def update_group_avatar(
     group_id: UUID,
     avatar: UploadFile,
     user: Users = Depends(get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
 ):
-    """Обновить или удалить аву группы"""
+    """Загрузить и сразу установить аватарку группы (для разработчиков)"""
     return await GroupService.update_group_avatar(
         user=user,
         group_id=group_id,
@@ -87,13 +91,13 @@ async def update_group_avatar(
     )
 
 
-@router.delete("/groups/{group_id}/avatar", response_model=ShortGroupResponse)
+@router.delete("/groups/{group_id}/avatar/dev", response_model=ShortGroupResponse)
 async def delete_group_avatar(
     group_id: UUID,
     user: Users = Depends(get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
 ):
-    """Удалить аватарку группы"""
+    """Удалить аватарку группы (для разработчиков)"""
     return await GroupService.delete_group_avatar(
         user=user,
         group_id=group_id,

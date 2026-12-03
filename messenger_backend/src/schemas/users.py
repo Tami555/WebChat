@@ -11,7 +11,6 @@ class ShortUserResponse(BaseModel):
     """Схема пользователя (не полная)"""
 
     username: str
-    phone: PhoneNumber
     avatar_url: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -20,6 +19,7 @@ class ShortUserResponse(BaseModel):
 class UserResponse(ShortUserResponse):
     """Схема пользователя"""
 
+    phone: PhoneNumber
     first_name: str | None
     bio: str | None
     birthday: datetime.datetime | None
@@ -33,15 +33,22 @@ class CreateUserRequest(RegistrationUserRequest):
     last_seen: datetime.datetime | None
 
 
-class UserInGroupResponse(BaseModel):
+class ShortUserInGroupResponse(BaseModel):
+    """Схема пользователя в контексте группы (не полная)"""
+
+    username: str
+    role: GroupMemberRole
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class UserInGroupResponse(ShortUserInGroupResponse):
     """Схема пользователя в контексте группы"""
 
     id: UUID
-    username: str
     avatar_url: str | None = None
     is_online: bool
     is_creator: bool
     last_seen: datetime.datetime
-    role: GroupMemberRole
 
     model_config = ConfigDict(from_attributes=True)
