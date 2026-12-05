@@ -1,10 +1,10 @@
 from uuid import UUID
-
+from pydantic import TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.crud import ChatCRUD, MessageCRUD
+from src.crud import ChatCRUD
 from src.models import Messages, Users
-from src.schemas import MediaResponse
+from src.schemas import MessageResponse, MediaResponse, AllChatsResponse
 from src.schemas.enums import AvailableMediaType, ChatType
 from src.services.dialog_service import DialogService
 from src.services.file_service import FileService
@@ -34,42 +34,6 @@ class ChatService:
         else:
             raise UnsupportedChatTypeError(chat_type=chat_type)
         return True
-
-    @staticmethod
-    async def get_all_chats(user: Users, session: AsyncSession):
-        """Получить все чаты (диалоги и группы)"""
-        groups = await GroupService.get_groups_by_user(user=user, session=session)
-        dialogs = await DialogService.get_dialogs_by_user(user=user, session=session)
-        return dialogs, groups
-
-    @staticmethod
-    async def get_messages_by_chat(
-        user_id: UUID,
-        chat_id: UUID,
-        chat_type: ChatType,
-        page: int,
-        limit: int,
-        session: AsyncSession,
-    ) -> list[Messages]:
-        """Получить страницу сообщений из чата и пометить их как прочитанные."""
-        await ChatService.check_user_is_member(
-            user_id=user_id, chat_id=chat_id, chat_type=chat_type, session=session
-        )
-        messages = await ChatCRUD.get_messages_by_chat(
-            group_id=chat_id if chat_type is ChatType.GROUP else None,
-            dialog_id=chat_id if chat_type is ChatType.DIALOGS else None,
-            page=page,
-            limit=limit,
-            session=session,
-        )
-        if messages:
-            await ChatCRUD.mark_messages_as_read_by_chat(
-                user_id=user_id,
-                group_id=chat_id if chat_type is ChatType.GROUP else None,
-                dialog_id=chat_id if chat_type is ChatType.DIALOGS else None,
-                session=session,
-            )
-        return messages
 
     @staticmethod
     async def get_chat_participants_username(
@@ -121,6 +85,44 @@ class ChatService:
         )
         await FileService.delete_all_chat_files(chat_id)
         return deleted_count
+
+    @staticmethod
+    async def get_all_chats(user: Users, session: AsyncSession) -> AllChatsResponse:
+        """Получить все чаты (диалоги и группы)"""
+        groups = await GroupService.get_groups_by_user(user=user, session=session)
+        dialogs = await DialogService.get_dialogs_by_user(user=user, session=session)
+        return AllChatsResponse(dialogs=dialogs, groups=groups)
+
+    @staticmethod
+    async def get_messages_by_chat(
+        user_id: UUID,
+        chat_id: UUID,
+        chat_type: ChatType,
+        page: int,
+        limit: int,
+        session: AsyncSession,
+    ) -> list[MessageResponse]:
+        """Получить страницу сообщений из чата и пометить их как прочитанные."""
+        await ChatService.check_user_is_member(
+            user_id=user_id, chat_id=chat_id, chat_type=chat_type, session=session
+        )
+        messages = await ChatCRUD.get_messages_by_chat(
+            group_id=chat_id if chat_type is ChatType.GROUP else None,
+            dialog_id=chat_id if chat_type is ChatType.DIALOGS else None,
+            page=page,
+            limit=limit,
+            session=session,
+        )
+        if messages:
+            await ChatCRUD.mark_messages_as_read_by_chat(
+                user_id=user_id,
+                group_id=chat_id if chat_type is ChatType.GROUP else None,
+                dialog_id=chat_id if chat_type is ChatType.DIALOGS else None,
+                session=session,
+            )
+        message_adapter = TypeAdapter(list[MessageResponse])
+        messages_response: list[MessageResponse] = message_adapter.validate_python(messages, from_attributes=True)
+        return messages_response
 
     @staticmethod
     async def get_chat_media(

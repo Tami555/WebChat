@@ -23,8 +23,7 @@ async def get_user_chats(
     session: AsyncSession = Depends(database_helper.create_scoped_session),
 ) -> AllChatsResponse:
     """Получить все чаты пользователя (группы и диалоги)"""
-    dialogs, groups = await ChatService.get_all_chats(user=user, session=session)
-    return AllChatsResponse(dialogs=dialogs, groups=groups)
+    return await ChatService.get_all_chats(user=user, session=session)
 
 
 @router.get("/{chat_id}/messages", response_model=list[MessageResponse])
@@ -58,7 +57,7 @@ async def get_chat_media(
     limit: Annotated[int, Query(gt=0, le=100)] = 50,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
+) -> MediaResponse:
     """Получить медиа-файлы чата с пагинацией"""
     return await ChatService.get_chat_media(
         user_id=user.id,

@@ -65,6 +65,7 @@ async def get_group_by_id(
     return await GroupService.get_group_detail(user.id, group_id, session)
 
 
+# добавить avatar_url и avatar_delete
 @router.patch("/{group_id}/dev", response_model=UpdateGroupResponse)
 async def update_group_info(
     group_id: UUID,

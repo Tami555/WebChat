@@ -10,13 +10,15 @@ from src.schemas import (
     UploadMessageFileRequest,
     DownloadMessageFileRequest,
     ShortGroupResponse,
+    FileURLResponse,
+    AvatarURLResponse
 )
 from src.services import MessageService, GroupService
 
 router = APIRouter()
 
 
-@router.post("/messages/upload_file")
+@router.post("/messages/upload_file", response_model=FileURLResponse)
 async def upload_message_file(
     upload_file: UploadFile,
     upload_data: UploadMessageFileRequest = Depends(
@@ -24,15 +26,14 @@ async def upload_message_file(
     ),
     user: Users = Depends(get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
+) -> FileURLResponse:
     """Загрузка файла сообщения"""
-    save_file_url = await MessageService.upload_message_file(
+    return await MessageService.upload_message_file(
         upload_data=upload_data,
         upload_file=upload_file,
         user=user,
         session=session,
     )
-    return {"file_url": save_file_url}
 
 
 @router.post("/messages/download_file")
@@ -40,7 +41,7 @@ async def download_message_file(
     download_data: DownloadMessageFileRequest,
     user: Users = Depends(get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
+) -> Response:
     """Скачивание файла сообщения"""
     content, content_type, filename = await MessageService.download_message_file(
         download_data=download_data,
@@ -55,26 +56,26 @@ async def download_message_file(
     )
 
 
-@router.post("/groups/{group_id}/avatar/upload")
+@router.post("/groups/{group_id}/avatar/upload", response_model=AvatarURLResponse)
 async def upload_group_avatar(
     group_id: UUID,
     avatar: UploadFile,
     user: Users = Depends(get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
+) -> AvatarURLResponse:
     """
     Загрузить файл аватарки группы (только админ), НЕ меняя саму группу.
     Дальше клиент отправляет ws-команду group_update с полученным avatar_url.
     """
-    avatar_url = await GroupService.upload_group_avatar(
+    return await GroupService.upload_group_avatar(
         user=user,
         group_id=group_id,
         avatar=avatar,
         session=session,
     )
-    return {"avatar_url": avatar_url}
 
 
+# избавиться от этого т.к это будет в обновлении группы : avatar_url и avatar_delete (как сообщение)
 @router.put("/groups/{group_id}/avatar/dev", response_model=ShortGroupResponse)
 async def update_group_avatar(
     group_id: UUID,

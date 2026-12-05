@@ -37,3 +37,13 @@ class DownloadMessageFileRequest(BaseModel):
     file_path: str
     chat_id: UUID
     chat_type: ChatType
+
+
+class FileURLResponse(BaseModel):
+    """Схема получения url файла"""
+    file_url: str
+
+
+class AvatarURLResponse(BaseModel):
+    """Схема получения url аватарки"""
+    avatar_url: str

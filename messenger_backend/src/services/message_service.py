@@ -23,6 +23,7 @@ from src.schemas import (
     SystemMessageCreateRequest,
     SystemMessageResponse,
     MessageResponse,
+    FileURLResponse
 )
 from src.utils.files import get_content_type_by_extension, get_file_type_for_message
 from src.exceptions import (
@@ -69,7 +70,7 @@ class MessageService:
         upload_file: UploadFile,
         user: Users,
         session: AsyncSession,
-    ) -> str:
+    ) -> FileURLResponse:
         """Сохранение файла сообщения"""
         # Проверка, что пользователь - участник
         await ChatService.check_user_is_member(
@@ -78,9 +79,10 @@ class MessageService:
             chat_type=upload_data.chat_type,
             session=session,
         )
-        return await FileService.upload_message_file(
+        save_file_url = await FileService.upload_message_file(
             upload_data, upload_file, user.username
         )
+        return FileURLResponse(file_url=save_file_url)
 
     @staticmethod
     async def download_message_file(
@@ -338,6 +340,56 @@ class MessageService:
         )
 
     @staticmethod
+    async def create_system_message(
+        session: AsyncSession,
+        message_data: SystemMessageCreateRequest,
+    ) -> SystemMessageResponse:
+        """Создание системного сообщения (без отправителя)"""
+        new_message = Messages(
+            sender_id=None,
+            dialog_id=(
+                message_data.chat_id
+                if message_data.chat_type == ChatType.DIALOGS
+                else None
+            ),
+            group_id=(
+                message_data.chat_id
+                if message_data.chat_type == ChatType.GROUP
+                else None
+            ),
+            type=MessageType.SYSTEM,
+            content=message_data.content,
+            created_at=message_data.created_at,
+        )
+        created_message = await MessageCRUD.create_message(new_message, session)
+        response = SystemMessageResponse.model_validate(created_message)
+        # Обновляем last_message в чате
+        await ChatService.update_chat_last_message(
+            chat_id=message_data.chat_id,
+            chat_type=message_data.chat_type,
+            last_message=created_message,
+            session=session,
+        )
+        return response
+
+    @staticmethod
+    async def create_message_statuses(
+        message_id: UUID,
+        read_users_ids: list[UUID],
+        not_read_users_ids: list[UUID],
+        read_at: datetime.datetime,
+        session: AsyncSession,
+    ) -> None:
+        """Создание статусов чтения сообщения для участников"""
+        return await MessageCRUD.create_message_statuses(
+            message_id=message_id,
+            read_users_ids=read_users_ids,
+            not_read_users_ids=not_read_users_ids,
+            read_at=read_at,
+            session=session,
+        )
+
+    @staticmethod
     async def update_message_for_developers(
         user: Users,
         session: AsyncSession,
@@ -390,56 +442,6 @@ class MessageService:
                 )
             raise
         return response
-
-    @staticmethod
-    async def create_system_message(
-        session: AsyncSession,
-        message_data: SystemMessageCreateRequest,
-    ) -> SystemMessageResponse:
-        """Создание системного сообщения (без отправителя)"""
-        new_message = Messages(
-            sender_id=None,
-            dialog_id=(
-                message_data.chat_id
-                if message_data.chat_type == ChatType.DIALOGS
-                else None
-            ),
-            group_id=(
-                message_data.chat_id
-                if message_data.chat_type == ChatType.GROUP
-                else None
-            ),
-            type=MessageType.SYSTEM,
-            content=message_data.content,
-            created_at=message_data.created_at,
-        )
-        created_message = await MessageCRUD.create_message(new_message, session)
-        response = SystemMessageResponse.model_validate(created_message)
-        # Обновляем last_message в чате
-        await ChatService.update_chat_last_message(
-            chat_id=message_data.chat_id,
-            chat_type=message_data.chat_type,
-            last_message=created_message,
-            session=session,
-        )
-        return response
-
-    @staticmethod
-    async def create_message_statuses(
-        message_id: UUID,
-        read_users_ids: list[UUID],
-        not_read_users_ids: list[UUID],
-        read_at: datetime.datetime,
-        session: AsyncSession,
-    ) -> None:
-        """Создание статусов чтения сообщения для участников"""
-        return await MessageCRUD.create_message_statuses(
-            message_id=message_id,
-            read_users_ids=read_users_ids,
-            not_read_users_ids=not_read_users_ids,
-            read_at=read_at,
-            session=session,
-        )
 
     @staticmethod
     async def create_message_for_developers(

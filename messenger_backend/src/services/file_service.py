@@ -24,7 +24,7 @@ class FileService:
     settings = get_settings()
 
     @staticmethod
-    async def check_avatar_size(avatar: UploadFile):
+    async def check_avatar_size(avatar: UploadFile) -> bool:
         max_size = FileService.settings.files.avatar_max_size_mb
         content = await avatar.read()
         if len(content) > max_size * 1024 * 1024:
@@ -45,7 +45,7 @@ class FileService:
     @staticmethod
     async def upload_message_file(
         upload_data: UploadMessageFileRequest, upload_file: UploadFile, username: str
-    ):
+    ) -> str:
         """Проверка корректности и загрузка файла сообщения"""
         # Проверка на тип сообщения и тип файла
         real_file_type = get_file_type_for_message(upload_file.content_type)

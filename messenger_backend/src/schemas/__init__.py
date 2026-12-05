@@ -27,6 +27,8 @@ __all__ = (
     "SaveMessageFileRequest",
     "UploadMessageFileRequest",
     "DownloadMessageFileRequest",
+    "FileURLResponse",
+    "AvatarURLResponse",
     # чаты
     "ChatResponse",
     "AllChatsResponse",
@@ -126,6 +128,8 @@ from .files import (
     SaveMessageFileRequest,
     UploadMessageFileRequest,
     DownloadMessageFileRequest,
+    FileURLResponse,
+    AvatarURLResponse
 )
 from .chats import ChatResponse, AllChatsResponse, MediaResponse, ChatRequest
 from .groups import (

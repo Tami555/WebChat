@@ -24,11 +24,10 @@ async def create_dialog(
     data: CreateDialogRequest,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
+) -> DialogDetailResponse:
     """Создать диалог"""
-    new_dialog = await DialogService.create_dialog(
+    return await DialogService.create_dialog(
         creator=user,
         dialog_data=data,
         session=session,
     )
-    return new_dialog

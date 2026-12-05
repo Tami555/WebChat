@@ -25,7 +25,7 @@ dispatcher = WebSocketDispatcher(root_router)
 async def create_connection(
     ws: WebSocket,
     user: Users = Depends(get_current_user_ws),
-):
+) -> None:
     """WebSocket соединение для чата"""
     sender_username = user.username
 

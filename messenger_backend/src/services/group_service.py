@@ -24,6 +24,7 @@ from src.schemas import (
     JoinGroupResponse,
     LeaveGroupResponse,
     MediaResponse,
+    AvatarURLResponse
 )
 from src.schemas.enums import MessageType, ChatType, GroupMemberRole, AvailableMediaType
 from src.exceptions import (
@@ -273,12 +274,14 @@ class GroupService:
         group_id: UUID,
         avatar: UploadFile,
         session: AsyncSession,
-    ) -> str:
+    ) -> AvatarURLResponse:
         """Загрузка файла аватарки группы БЕЗ привязки к группе (только админ).
         Привязка выполняется отдельно с avatar_url."""
         group = await GroupService.get_group_by_id(group_id, session)
         await GroupService.check_user_is_admin(user.id, group, session)
-        return await FileService.upload_group_avatar(group_id=group.id, avatar=avatar)
+          
+        avatar_url = await FileService.upload_group_avatar(group_id=group.id, avatar=avatar)
+        return AvatarURLResponse(avatar_url=avatar_url)
 
     @staticmethod
     async def set_group_avatar_url(
