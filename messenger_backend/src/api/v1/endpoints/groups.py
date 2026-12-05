@@ -65,16 +65,15 @@ async def get_group_by_id(
     return await GroupService.get_group_detail(user.id, group_id, session)
 
 
-# добавить avatar_url и avatar_delete
 @router.patch("/{group_id}/dev", response_model=UpdateGroupResponse)
-async def update_group_info(
+async def update_group(
     group_id: UUID,
     data: UpdateGroupRequest,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
 ) -> UpdateGroupResponse:
-    """Редактировать название, описание и приватность группы (для разработчиков)"""
-    return await GroupService.update_group_info(
+    """Редактировать группу (для разработчиков)"""
+    return await GroupService.update_group(
         user=user,
         group_id=group_id,
         update_data=data,

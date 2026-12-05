@@ -23,6 +23,7 @@ __all__ = (
     "AlreadyGroupCreatorError",
     "EmptyGroupUpdateError",
     "InvalidGroupAvatarUrlError",
+    "ContradictoryGroupUpdateError",
     "DialogAlreadyExistsError",
     "DialogWithOneUserError",
     "DialogNotFoundError",
@@ -76,6 +77,7 @@ from .errors.groups import (
     AlreadyGroupCreatorError,
     EmptyGroupUpdateError,
     InvalidGroupAvatarUrlError,
+    ContradictoryGroupUpdateError
 )
 from .errors.dialogs import (
     DialogAlreadyExistsError,

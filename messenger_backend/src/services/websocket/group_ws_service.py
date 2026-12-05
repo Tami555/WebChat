@@ -108,45 +108,21 @@ class GroupWsService:
         Изменить группу: текстовые поля и/или аватарку (по ссылке на уже
         загруженный по http файл или удалить), разослать участникам только измененния
         """
-        text_fields = data.text_fields
-        if not text_fields and data.avatar_url is None and not data.avatar_delete:
-            raise EmptyGroupUpdateError()
-
-        group_response = None
-        changed = {}
-        if text_fields:
-            group_response = await GroupService.update_group_info(
-                user=user,
-                group_id=data.group_id,
-                update_data=UpdateGroupRequest(**text_fields),
-                session=session,
-            )
-        if data.avatar_url is not None:
-            await GroupService.set_group_avatar_url(
-                user, data.group_id, data.avatar_url, session
-            )
-            changed["avatar_url"] = data.avatar_url
-        elif data.avatar_delete:
-            await GroupService.delete_group_avatar(user, data.group_id, session)
-            changed["avatar_url"] = None
-
-        if group_response is not None:
-            group_response.changes.update(changed)
-        else:
-            group_response = UpdateGroupResponse(
-                group_id=data.group_id,
-                changes=changed,
-            )
-
+        response = await GroupService.update_group(
+            user=user,
+            group_id=data.group_id,
+            update_data=UpdateGroupRequest(**data.model_dump(exclude_unset=True)),
+            session=session,
+        )
         event = WebSocketEvent(
             type=E.GROUP_UPDATED,
             data=GroupUpdatedEventData(
-                **group_response.model_dump(),
+                **response.model_dump(),
                 updated_by=user.username,
             ),
         )
         await GroupWsService._notify_members(data.group_id, event, session, user)
-        return group_response
+        return response
 
     @staticmethod
     async def delete_group(

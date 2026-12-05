@@ -69,11 +69,13 @@ class GroupResponse(ShortGroupResponse):
 
 
 class UpdateGroupRequest(BaseModel):
-    """Схема редактирования текстовых данных группы"""
+    """Схема редактирования группы"""
 
     title: str | None = Field(default=None, max_length=100)
     description: str | None = None
     is_private: bool | None = None
+    avatar_url: str | None = None
+    avatar_delete: bool | None = None
 
     @field_validator("title")
     @classmethod
@@ -86,9 +88,17 @@ class UpdateGroupRequest(BaseModel):
     @model_validator(mode="after")
     def check_not_nullable_fields(self):
         """Проверка, что название и приватность можно изменить, но нельзя "очистить" (null)"""
-        for field in ("title", "is_private"):
+        for field in ("title", "is_private", "avatar_url"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"Поле {field} не может быть null")
+        return self
+    
+    @model_validator(mode="after")
+    def check_delete_flag(self):
+        """Проверка, что флаг avatar_delete должн быть либо True либо None"""
+        field = "avatar_delete"
+        if getattr(self, field) is False:
+            setattr(self, field, None)
         return self
 
 

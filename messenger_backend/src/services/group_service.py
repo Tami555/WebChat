@@ -40,6 +40,8 @@ from src.exceptions import (
     GroupIsPrivateError,
     UserIsNotGroupCreatorError,
     AlreadyGroupCreatorError,
+    EmptyGroupUpdateError,
+    ContradictoryGroupUpdateError
 )
 from src.services.file_service import FileService
 from src.services.user_service import UserService
@@ -225,25 +227,52 @@ class GroupService:
         return MediaResponse(items=media_list, total=count, page=page, limit=limit)
 
     @staticmethod
-    async def update_group_info(
+    async def update_group(
         user: Users,
         group_id: UUID,
         update_data: UpdateGroupRequest,
         session: AsyncSession,
     ) -> UpdateGroupResponse:
-        """Обновление текстовой информации о группе (только админ)"""
+        """Обновление группы (админ)"""
+
+        # проверка на пустые обновления
+        if not update_data.model_dump(exclude_none=True):
+            raise EmptyGroupUpdateError()
+
+        # противоречия
+        if update_data.avatar_url is not None and update_data.avatar_delete:
+            raise ContradictoryGroupUpdateError()
+
         group = await GroupService.get_group_by_id(group_id, session)
         await GroupService.check_user_is_admin(user.id, group, session)
 
         changes = {}
-        update_dict = update_data.model_dump(exclude_unset=True)
+        if update_data.avatar_url is not None:
+            FileService.check_avatar_url_belongs_to_group(group_id, update_data.avatar_url)
 
-        if not update_dict:
-            return group
+            new_avatar = update_data.avatar_url
+            avatar_changed = group.avatar_url != new_avatar
 
+            if avatar_changed:
+                old_avatar = group.avatar_url
+                group.avatar_url = new_avatar
+                changes["avatar_url"] = new_avatar
+                if old_avatar:
+                    await FileService.delete_file(old_avatar)
+
+        elif group.avatar_url and update_data.avatar_delete:
+            await FileService.delete_file(group.avatar_url)
+            group.avatar_url = None
+            changes["avatar_url"] = None
+
+        update_dict = update_data.model_dump(exclude={"avatar_url", "avatar_delete"}, exclude_unset=True)
         for field, value in update_dict.items():
-            setattr(group, field, value)
-            changes[field] = value
+            if getattr(group, field) != update_dict.get(field):
+                setattr(group, field, value)
+                changes[field] = value
+
+        if not changes:
+            raise EmptyGroupUpdateError()
 
         await GroupCRUD.update_group(group, session)
         return UpdateGroupResponse(group_id=group_id, changes=changes)
@@ -254,8 +283,8 @@ class GroupService:
         group_id: UUID,
         avatar: UploadFile,
         session: AsyncSession,
-    ) -> Groups:
-        """Обновление аватарки группы (только админ)"""
+    ) -> AvatarURLResponse:
+        """Обновление аватарки группы: загрузить и установить (только админ)"""
         group = await GroupService.get_group_by_id(group_id, session)
         await GroupService.check_user_is_admin(user.id, group, session)
 
@@ -266,7 +295,8 @@ class GroupService:
             group_id=group.id,
             avatar=avatar,
         )
-        return await GroupCRUD.update_group_avatar_url(group, avatar_group, session)
+        await GroupCRUD.update_group_avatar_url(group, avatar_group, session)
+        return AvatarURLResponse(avatar_url=avatar_group)
 
     @staticmethod
     async def upload_group_avatar(
@@ -282,37 +312,6 @@ class GroupService:
           
         avatar_url = await FileService.upload_group_avatar(group_id=group.id, avatar=avatar)
         return AvatarURLResponse(avatar_url=avatar_url)
-
-    @staticmethod
-    async def set_group_avatar_url(
-        user: Users,
-        group_id: UUID,
-        avatar_url: str,
-        session: AsyncSession,
-    ) -> Groups:
-        """Привязка уже загруженной аватарки к группе (только админ)"""
-        group = await GroupService.get_group_by_id(group_id, session)
-        await GroupService.check_user_is_admin(user.id, group, session)
-        FileService.check_avatar_url_belongs_to_group(group_id, avatar_url)
-
-        if group.avatar_url and group.avatar_url != avatar_url:
-            await FileService.delete_file(group.avatar_url)
-        return await GroupCRUD.update_group_avatar_url(group, avatar_url, session)
-
-    @staticmethod
-    async def delete_group_avatar(
-        user: Users,
-        group_id: UUID,
-        session: AsyncSession,
-    ) -> Groups:
-        """Удаление аватарки группы (только админ)"""
-        group = await GroupService.get_group_by_id(group_id, session)
-        await GroupService.check_user_is_admin(user.id, group, session)
-
-        if group.avatar_url:
-            await FileService.delete_file(group.avatar_url)
-            group = await GroupCRUD.update_group_avatar_url(group, None, session)
-        return group
 
     @staticmethod
     async def delete_group(

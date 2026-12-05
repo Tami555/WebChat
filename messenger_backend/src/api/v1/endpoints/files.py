@@ -9,7 +9,6 @@ from src.models import Users
 from src.schemas import (
     UploadMessageFileRequest,
     DownloadMessageFileRequest,
-    ShortGroupResponse,
     FileURLResponse,
     AvatarURLResponse
 )
@@ -75,32 +74,17 @@ async def upload_group_avatar(
     )
 
 
-# избавиться от этого т.к это будет в обновлении группы : avatar_url и avatar_delete (как сообщение)
-@router.put("/groups/{group_id}/avatar/dev", response_model=ShortGroupResponse)
+@router.put("/groups/{group_id}/avatar/dev", response_model=AvatarURLResponse)
 async def update_group_avatar(
     group_id: UUID,
     avatar: UploadFile,
     user: Users = Depends(get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
+) -> AvatarURLResponse:
     """Загрузить и сразу установить аватарку группы (для разработчиков)"""
     return await GroupService.update_group_avatar(
         user=user,
         group_id=group_id,
         avatar=avatar,
-        session=session,
-    )
-
-
-@router.delete("/groups/{group_id}/avatar/dev", response_model=ShortGroupResponse)
-async def delete_group_avatar(
-    group_id: UUID,
-    user: Users = Depends(get_current_user),
-    session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Удалить аватарку группы (для разработчиков)"""
-    return await GroupService.delete_group_avatar(
-        user=user,
-        group_id=group_id,
         session=session,
     )

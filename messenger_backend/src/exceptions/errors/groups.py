@@ -136,3 +136,13 @@ class InvalidGroupAvatarUrlError(BaseAppException):
             message="Некорректная ссылка на аватарку группы",
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
+
+
+class ContradictoryGroupUpdateError(BaseAppException):
+    """Противоречивые параметры обновления группы"""
+
+    def __init__(self):
+        super().__init__(
+            message="Нельзя одновременно передать новое значение и запросить удаление существующего",
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
