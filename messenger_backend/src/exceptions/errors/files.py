@@ -23,6 +23,16 @@ class InvalidAvatarFileError(BaseAppException):
         )
 
 
+class InvalidMessageFileUrlError(BaseAppException):
+    """Файл не относится к этому чату"""
+
+    def __init__(self):
+        super().__init__(
+            message="Файл не относится к этому чату",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+
 class FilePathNotFoundError(BaseAppException):
     """Файл не найден"""
 

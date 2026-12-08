@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import get_settings
 from src.services.chat_service import ChatService
 from src.services.sticker_service import StickerService
-from src.services.file_service import FileService
+from src.services.files import MessageFileService
 
 from src.crud import MessageCRUD
 from src.models import Messages, Users
@@ -20,12 +20,13 @@ from src.schemas import (
     MessageUpdateResponse,
     UploadMessageFileRequest,
     DownloadMessageFileRequest,
+    DownloadMessageFileResponse,
     SystemMessageCreateRequest,
     SystemMessageResponse,
     MessageResponse,
-    FileURLResponse
+    FileURLResponse,
 )
-from src.utils.files import get_content_type_by_extension, get_file_type_for_message
+from src.utils.files import get_file_type_for_message
 from src.exceptions import (
     MissedDataForMessageTypeError,
     MessageNotFoundError,
@@ -71,33 +72,33 @@ class MessageService:
         user: Users,
         session: AsyncSession,
     ) -> FileURLResponse:
-        """Сохранение файла сообщения"""
-        # Проверка, что пользователь - участник
+        """Загрузка файла сообщения (только участник чата)"""
+
         await ChatService.check_user_is_member(
             user_id=user.id,
             chat_id=upload_data.chat_id,
             chat_type=upload_data.chat_type,
             session=session,
         )
-        save_file_url = await FileService.upload_message_file(
-            upload_data, upload_file, user.username
-        )
-        return FileURLResponse(file_url=save_file_url)
+        return await MessageFileService.upload(data=upload_data, file=upload_file, user=user)
+
 
     @staticmethod
     async def download_message_file(
         download_data: DownloadMessageFileRequest,
         user: Users,
         session: AsyncSession,
-    ) -> tuple[bytes, str, str]:
-        """Скачивание файла сообщения"""
+    ) -> DownloadMessageFileResponse:
+        """Скачивание файла сообщения (только участник чата)"""
+
         await ChatService.check_user_is_member(
             user_id=user.id,
             chat_id=download_data.chat_id,
             chat_type=download_data.chat_type,
             session=session,
         )
-        return await FileService.download_message_file(download_data.file_path)
+        return await MessageFileService.download(data=download_data)
+    
 
     @staticmethod
     async def create_message(
@@ -131,6 +132,12 @@ class MessageService:
                 and message_data.file_url is None
             ):
                 raise MissedDataForMessageTypeError(msg_type, ("message_file",))
+
+        # Файл должен лежать в папке этого чата
+        if message_data.file_url is not None:
+            MessageFileService.ensure_belongs_to_chat(
+                message_data.file_url, message_data.chat_id
+            )
 
         # Проверка существования сообщения ответа
         if message_data.reply_message_id is not None:
@@ -280,9 +287,10 @@ class MessageService:
         elif (
             message_data.file_url is not None and message_data.file_url != new_file_url
         ):
-            new_media_type = get_file_type_for_message(
-                get_content_type_by_extension(Path(message_data.file_url).suffix)
+            MessageFileService.ensure_belongs_to_chat(
+                message_data.file_url, message.dialog_id or message.group_id
             )
+            new_media_type = MessageFileService.get_message_type(message_data.file_url)
             if new_media_type is None:
                 raise InvalidMessageUpdateError()
             new_file_url = message_data.file_url
@@ -324,7 +332,7 @@ class MessageService:
 
         # Удаляем старый файл (если заменили/удалили)
         if old_file_url is not None and old_file_url != new_file_url:
-            deleted = await FileService.delete_file(old_file_url)
+            deleted = await MessageFileService.delete(old_file_url)
             if not deleted:
                 logger.warning(
                     "Старый файл сообщения не был найден/удален: %s", old_file_url
@@ -411,7 +419,7 @@ class MessageService:
 
         # Сохраняем файл
         file_type = get_file_type_for_message(message_file.content_type or "")
-        file_url = await MessageService.upload_message_file(
+        uploaded = await MessageFileService.upload(
             upload_data=UploadMessageFileRequest(
                 chat_id=chat_id,
                 chat_type=chat_type,
@@ -421,6 +429,7 @@ class MessageService:
             user=user,
             session=session,
         )
+        file_url = uploaded.file_url
         message_data.file_url = file_url
         message_data.file_delete = None
         try:
@@ -430,16 +439,7 @@ class MessageService:
                 message_data=message_data,
             )
         except Exception:
-            try:
-                deleted = await FileService.delete_file(file_url)
-                if not deleted:
-                    logger.warning(
-                        "Загруженный файл сообщения не был найден: %s", file_url
-                    )
-            except Exception:
-                logger.exception(
-                    "Не удалось удалить файл после неудачного редактирования"
-                )
+            await MessageFileService.delete_unused(chat_id, file_url)
             raise
         return response
 
@@ -453,7 +453,7 @@ class MessageService:
         """Создание сообщения в чате для разработчиков (полностью http)"""
         # Сохраняем файл сообщения, если он есть
         if message_file is not None:
-            save_file_url = await MessageService.upload_message_file(
+            uploaded = await MessageFileService.upload(
                 upload_data=UploadMessageFileRequest(
                     chat_id=message_data.chat_id,
                     chat_type=message_data.chat_type,
@@ -463,7 +463,7 @@ class MessageService:
                 user=user,
                 session=session,
             )
-            message_data.file_url = save_file_url
+            message_data.file_url = uploaded.file_url
 
         new_message = await MessageService.create_message(
             user=user, session=session, message_data=message_data

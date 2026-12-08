@@ -32,6 +32,7 @@ __all__ = (
     "InvalidAvatarFileError",
     "FilePathNotFoundError",
     "FileSizeTooLargeError",
+    "InvalidMessageFileUrlError",
     "MissedDataForMessageTypeError",
     "MessageNotFoundError",
     "FutureTimestampMessageError",
@@ -90,6 +91,7 @@ from .errors.files import (
     InvalidAvatarFileError,
     FilePathNotFoundError,
     FileSizeTooLargeError,
+    InvalidMessageFileUrlError,
 )
 from .errors.messages import (
     MissedDataForMessageTypeError,

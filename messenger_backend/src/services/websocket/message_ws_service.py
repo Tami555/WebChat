@@ -1,7 +1,5 @@
 import datetime
 import logging
-from uuid import UUID
-from pathlib import Path
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.exceptions import (
@@ -29,7 +27,8 @@ from src.schemas import (
     MessageUpdateCommandData,
 )
 from src.schemas.enums import WebSocketEventType as E
-from src.services import MessageService, UserService, FileService
+from src.services import MessageService, UserService
+from src.services.files import MessageFileService
 from src.services.websocket.broadcaster import Broadcaster
 from src.utils.notifications import get_notification_manager
 
@@ -48,16 +47,6 @@ class MessageWsService:
     """WebSocket-сервис сообщений"""
 
     @staticmethod
-    async def _delete_unused_file(chat_id: UUID, file_url: str) -> None:
-        """Удалить загруженный файл, если сообщение не создалось."""
-        path = Path(file_url)
-        if path.parts[:3] != ("user_files", "chats", str(chat_id)):
-            logger.warning("Файл вне папки чата не удален: %s", file_url)
-            return
-        logger.warning("Файл сообщения будет удален")
-        await FileService.delete_file(file_url)
-
-    @staticmethod
     async def create_message(
         user: Users,
         message_data: MessageCreateCommandData,
@@ -74,7 +63,7 @@ class MessageWsService:
             raise
         except Exception:
             if message_data.file_url is not None:
-                await MessageWsService._delete_unused_file(
+                await MessageFileService.delete_unused(
                     message_data.chat_id, message_data.file_url
                 )
             raise

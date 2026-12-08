@@ -43,7 +43,7 @@ from src.exceptions import (
     EmptyGroupUpdateError,
     ContradictoryGroupUpdateError
 )
-from src.services.file_service import FileService
+from src.services.files import GroupFileService
 from src.services.user_service import UserService
 
 
@@ -158,7 +158,7 @@ class GroupService:
 
         # Сохраняем аву, если передана
         if avatar is not None:
-            saved_url = await FileService.upload_group_avatar(
+            saved_url = await GroupFileService.save_avatar(
                 group_id=new_group.id,
                 avatar=avatar,
             )
@@ -248,7 +248,9 @@ class GroupService:
 
         changes = {}
         if update_data.avatar_url is not None:
-            FileService.check_avatar_url_belongs_to_group(group_id, update_data.avatar_url)
+            GroupFileService.ensure_avatar_belongs_to_group(
+                group_id, update_data.avatar_url
+            )
 
             new_avatar = update_data.avatar_url
             avatar_changed = group.avatar_url != new_avatar
@@ -258,10 +260,10 @@ class GroupService:
                 group.avatar_url = new_avatar
                 changes["avatar_url"] = new_avatar
                 if old_avatar:
-                    await FileService.delete_file(old_avatar)
+                    await GroupFileService.delete_avatar(old_avatar)
 
         elif group.avatar_url and update_data.avatar_delete:
-            await FileService.delete_file(group.avatar_url)
+            await GroupFileService.delete_avatar(group.avatar_url)
             group.avatar_url = None
             changes["avatar_url"] = None
 
@@ -278,6 +280,23 @@ class GroupService:
         return UpdateGroupResponse(group_id=group_id, changes=changes)
 
     @staticmethod
+    async def upload_group_avatar(
+        user: Users,
+        group_id: UUID,
+        avatar: UploadFile,
+        session: AsyncSession,
+    ) -> AvatarURLResponse:
+        """
+        Загрузка файла аватарки группы БЕЗ привязки к группе (только админ)
+        Привязка выполняется отдельно: ws-командой group_update с avatar_url
+        """
+        group = await GroupService.get_group_by_id(group_id, session)
+        await GroupService.check_user_is_admin(user.id, group, session)
+
+        avatar_url = await GroupFileService.save_avatar(group.id, avatar)
+        return AvatarURLResponse(avatar_url=avatar_url)
+
+    @staticmethod
     async def update_group_avatar(
         user: Users,
         group_id: UUID,
@@ -288,30 +307,16 @@ class GroupService:
         group = await GroupService.get_group_by_id(group_id, session)
         await GroupService.check_user_is_admin(user.id, group, session)
 
-        # Удаляем старую, сохраняем новую
-        if group.avatar_url:
-            await FileService.delete_file(group.avatar_url)
-        avatar_group = await FileService.upload_group_avatar(
+        # Сначала сохраняем новую, потом удаляем старую
+        old_avatar = group.avatar_url
+        new_avatar = await GroupFileService.save_avatar(
             group_id=group.id,
             avatar=avatar,
         )
-        await GroupCRUD.update_group_avatar_url(group, avatar_group, session)
-        return AvatarURLResponse(avatar_url=avatar_group)
-
-    @staticmethod
-    async def upload_group_avatar(
-        user: Users,
-        group_id: UUID,
-        avatar: UploadFile,
-        session: AsyncSession,
-    ) -> AvatarURLResponse:
-        """Загрузка файла аватарки группы БЕЗ привязки к группе (только админ).
-        Привязка выполняется отдельно с avatar_url."""
-        group = await GroupService.get_group_by_id(group_id, session)
-        await GroupService.check_user_is_admin(user.id, group, session)
-          
-        avatar_url = await FileService.upload_group_avatar(group_id=group.id, avatar=avatar)
-        return AvatarURLResponse(avatar_url=avatar_url)
+        await GroupCRUD.update_group_avatar_url(group, new_avatar, session)
+        if old_avatar and old_avatar != new_avatar:
+            await GroupFileService.delete_avatar(old_avatar)
+        return AvatarURLResponse(avatar_url=new_avatar)
 
     @staticmethod
     async def delete_group(
@@ -335,7 +340,7 @@ class GroupService:
         )
         # Удаляем аву группы
         if group.avatar_url:
-            await FileService.delete_file(group.avatar_url)
+            await GroupFileService.delete_avatar(group.avatar_url)
 
         # Удаляем группу
         await GroupCRUD.delete_group(group_id, session)

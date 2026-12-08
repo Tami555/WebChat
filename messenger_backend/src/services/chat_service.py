@@ -7,7 +7,7 @@ from src.models import Messages, Users
 from src.schemas import MessageResponse, MediaResponse, AllChatsResponse
 from src.schemas.enums import AvailableMediaType, ChatType
 from src.services.dialog_service import DialogService
-from src.services.file_service import FileService
+from src.services.files import MessageFileService
 from src.services.group_service import GroupService
 from src.exceptions import UnsupportedChatTypeError
 
@@ -83,7 +83,7 @@ class ChatService:
             group_id=chat_id if chat_type is ChatType.GROUP else None,
             dialog_id=chat_id if chat_type is ChatType.DIALOGS else None,
         )
-        await FileService.delete_all_chat_files(chat_id)
+        await MessageFileService.delete_chat_files(chat_id)
         return deleted_count
 
     @staticmethod

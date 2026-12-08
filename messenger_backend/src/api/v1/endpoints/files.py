@@ -12,7 +12,7 @@ from src.schemas import (
     FileURLResponse,
     AvatarURLResponse
 )
-from src.services import MessageService, GroupService
+from src.services import GroupService, MessageService
 
 router = APIRouter()
 
@@ -42,15 +42,15 @@ async def download_message_file(
     session: AsyncSession = Depends(database_helper.create_scoped_session),
 ) -> Response:
     """Скачивание файла сообщения"""
-    content, content_type, filename = await MessageService.download_message_file(
+    file = await MessageService.download_message_file(
         download_data=download_data,
         user=user,
         session=session,
     )
-    encoded_filename = quote(filename, encoding="utf-8")
+    encoded_filename = quote(file.filename, encoding="utf-8")
     return Response(
-        content=content,
-        media_type=content_type,
+        content=file.content,
+        media_type=file.content_type,
         headers={"Content-Disposition": f'attachment; filename="{encoded_filename}"'},
     )
 
@@ -63,8 +63,8 @@ async def upload_group_avatar(
     session: AsyncSession = Depends(database_helper.create_scoped_session),
 ) -> AvatarURLResponse:
     """
-    Загрузить файл аватарки группы (только админ), НЕ меняя саму группу.
-    Дальше клиент отправляет ws-команду group_update с полученным avatar_url.
+    Загрузить файл аватарки группы (только админ), НЕ меняя саму группу
+    Дальше клиент отправляет ws-команду group_update с полученным avatar_url
     """
     return await GroupService.upload_group_avatar(
         user=user,
