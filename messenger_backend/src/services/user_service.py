@@ -29,7 +29,7 @@ class UserService:
         found_ids = {u.id for u in users}
         missing = [uid for uid in users_ids if uid not in found_ids]
         if missing:
-            raise UserNotFoundError(user_ids=missing)
+            raise UserNotFoundError(user_id=missing)
 
         users_response = []
         for user in users:

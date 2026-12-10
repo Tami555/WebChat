@@ -1,7 +1,6 @@
 import datetime
 import logging
 from typing import Any
-from pathlib import Path
 from uuid import UUID
 from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -310,22 +309,23 @@ class MessageService:
         if new_type is MessageType.STICKER and not has_sticker:
             raise MessageBecomeEmptyError()
 
-        # Реальные изменения
+        # Записываем изменния и применяем их
         changes: dict[str, Any] = {}
         if new_content != message.content:
             changes["content"] = new_content
+            message.content = new_content
         if new_reply_id != message.reply_to_id:
             changes["reply_message_id"] = new_reply_id
+            message.reply_to_id = new_reply_id
         if new_sticker_id != message.sticker_id:
             changes["sticker_id"] = new_sticker_id
+            message.sticker_id = new_sticker_id
         if new_file_url != message.file_url:
             changes["file_url"] = new_file_url
+            message.file_url = new_file_url
         if new_type != message.type:
             changes["type"] = new_type
-
-        # Применяем изменения
-        for field, value in changes.items():
-            setattr(message, field, value)
+            message.type = new_type
         message.is_edited = True
         message.edited_at = datetime.datetime.now()
         await MessageCRUD.update_message(message, session)
@@ -420,14 +420,13 @@ class MessageService:
         # Сохраняем файл
         file_type = get_file_type_for_message(message_file.content_type or "")
         uploaded = await MessageFileService.upload(
-            upload_data=UploadMessageFileRequest(
+            data=UploadMessageFileRequest(
                 chat_id=chat_id,
                 chat_type=chat_type,
                 file_type=file_type or MessageType.FILE,
             ),
-            upload_file=message_file,
+            file=message_file,
             user=user,
-            session=session,
         )
         file_url = uploaded.file_url
         message_data.file_url = file_url
@@ -454,14 +453,13 @@ class MessageService:
         # Сохраняем файл сообщения, если он есть
         if message_file is not None:
             uploaded = await MessageFileService.upload(
-                upload_data=UploadMessageFileRequest(
+                data=UploadMessageFileRequest(
                     chat_id=message_data.chat_id,
                     chat_type=message_data.chat_type,
                     file_type=message_data.message_type,
                 ),
-                upload_file=message_file,
+                file=message_file,
                 user=user,
-                session=session,
             )
             message_data.file_url = uploaded.file_url
 
