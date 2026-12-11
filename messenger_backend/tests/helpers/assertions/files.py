@@ -24,3 +24,9 @@ class FilesAssertions:
         """Проверка, что файл существует и последующее его удаление"""
         FilesAssertions.assert_file_exists(file_path)
         FileFactory.cleanup_test_messages_files(chat_id)
+
+    @staticmethod
+    def assert_group_avatar_exists_and_delete(file_path: str, group_id: UUID):
+        """Проверка, что аватарка группы существует и последующее ее удаление"""
+        FilesAssertions.assert_file_exists(file_path)
+        FileFactory.cleanup_group_avatar(group_id)

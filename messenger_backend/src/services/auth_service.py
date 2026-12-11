@@ -151,4 +151,4 @@ class AuthService:
             return TokenVerifyResponse(is_verify_token=True)
         
         except (JWTTokenInvalidError, auth_exc.InvalidTokenError):
-            return False
+            return TokenVerifyResponse(is_verify_token=False)

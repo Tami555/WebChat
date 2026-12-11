@@ -840,14 +840,25 @@ class TestChats:
             """Тесты для диалогов"""
 
             @pytest.mark.asyncio
-            async def test_get_dialog_media_stub(
+            async def test_get_dialog_media_empty(
                 self,
                 auth_client_user_2,
                 created_dialog_user1_user2,
             ):
-                """Заглушка: получение медиа диалога"""
-                # TODO: реализовать, когда будет логика медиа в диалогах
-                pass
+                """Тест: медиа диалога пока не реализованы - всегда пустой список
+
+                TODO: когда появится логика медиа в диалогах, заменить на реальные проверки
+                """
+                from src.schemas import MediaResponse
+
+                response = await auth_client_user_2.get(
+                    TestChats.get_media_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS, "type": "image"},
+                )
+                data = HttpAssertions.assert_success_response(response, MediaResponse)
+
+                assert data.total == 0
+                assert data.items == []
 
         class TestCommon:
             """Общие тесты для всех чатов"""

@@ -94,6 +94,31 @@ class MessageDatabaseAssertions:
                 assert status.read_at is not None
 
     @staticmethod
+    async def assert_message_status(
+        session: AsyncSession,
+        message_id: UUID,
+        user_id: UUID,
+        is_read: bool,
+    ):
+        """Проверяет, что у пользователя ЕСТЬ статус сообщения и он равен is_read"""
+        statuses = await MessageCRUD.get_message_statuses(message_id, session)
+        user_statuses = [status for status in statuses if status.user_id == user_id]
+        assert len(user_statuses) == 1, f"Статусов у пользователя: {len(user_statuses)}"
+        assert user_statuses[0].is_read is is_read
+        if is_read:
+            assert user_statuses[0].read_at is not None
+
+    @staticmethod
+    async def assert_no_message_status(
+        session: AsyncSession,
+        message_id: UUID,
+        user_id: UUID,
+    ):
+        """Проверяет, что у пользователя нет статуса сообщения (например, отправитель)"""
+        statuses = await MessageCRUD.get_message_statuses(message_id, session)
+        assert all(status.user_id != user_id for status in statuses)
+
+    @staticmethod
     async def assert_reply_to_message(
         session: AsyncSession,
         message_id: UUID,

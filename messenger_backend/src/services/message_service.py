@@ -38,6 +38,7 @@ from src.exceptions import (
     EmptyChangeMessageError,
     ReplyMessageCannotReferToItself,
     ContradictoryMessageUpdateError,
+    NotCorrectMessageTypeForFileTypeError
 )
 
 logger = logging.getLogger(__name__)
@@ -452,11 +453,13 @@ class MessageService:
         """Создание сообщения в чате для разработчиков (полностью http)"""
         # Сохраняем файл сообщения, если он есть
         if message_file is not None:
+            if message_data.message_type not in AvailableMediaType:
+                raise NotCorrectMessageTypeForFileTypeError(message_data.message_type, message_file.content_type)
             uploaded = await MessageFileService.upload(
                 data=UploadMessageFileRequest(
                     chat_id=message_data.chat_id,
                     chat_type=message_data.chat_type,
-                    file_type=message_data.message_type,
+                    file_type=AvailableMediaType(message_data.message_type),
                 ),
                 file=message_file,
                 user=user,

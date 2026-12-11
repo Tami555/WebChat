@@ -3,6 +3,7 @@ from uuid import UUID, uuid4
 from pathlib import Path
 from datetime import datetime, timedelta
 
+from src.schemas import MessageResponse, MessageUpdateResponse
 from src.schemas.enums import ChatType, MessageType
 from tests.helpers.assertions import (
     HttpAssertions,
@@ -19,8 +20,8 @@ from tests.helpers.factories import FileFactory
 class TestMessages:
     """Тесты сообщений"""
 
-    create_message_url = url_builder.messages("create")
-    update_message_url = url_builder.messages("update")
+    create_message_url = url_builder.messages("create", "dev")
+    update_message_url = url_builder.messages("update", "dev")
 
     @staticmethod
     def get_messages_url(chat_id: UUID):
@@ -56,14 +57,14 @@ class TestMessages:
                     )
                     assert response.status_code == 200
                     result = response.json()
-                    assert result["status"] == "created"
-                    assert "message_id" in result
+                    MessageResponse.model_validate(result)  # ответ - созданное сообщение
+                    assert "id" in result
 
                     # Проверяем, что сообщение создано
                     async for session in test_db.create_session():
                         message = await MessageDatabaseAssertions.assert_message_exists(
                             session=session,
-                            message_id=result["message_id"],
+                            message_id=result["id"],
                             sender_id=created_user_1.id,
                             content=data["content"],
                         )
@@ -101,7 +102,7 @@ class TestMessages:
                     async for session in test_db.create_session():
                         await MessageDatabaseAssertions.assert_reply_to_message(
                             session=session,
-                            message_id=result["message_id"],
+                            message_id=result["id"],
                             reply_to_id=reply_to_id,
                             content=data["content"],
                         )
@@ -133,7 +134,7 @@ class TestMessages:
                     async for session in test_db.create_session():
                         await MessageDatabaseAssertions.assert_sticker_message(
                             session=session,
-                            message_id=result["message_id"],
+                            message_id=result["id"],
                             sticker_id=created_sticker.id,
                         )
 
@@ -168,13 +169,13 @@ class TestMessages:
                     async for session in test_db.create_session():
                         await MessageDatabaseAssertions.assert_reply_to_message(
                             session=session,
-                            message_id=result["message_id"],
+                            message_id=result["id"],
                             reply_to_id=reply_to_id,
                             content=data["content"],
                         )
                         await MessageDatabaseAssertions.assert_sticker_message(
                             session=session,
-                            message_id=result["message_id"],
+                            message_id=result["id"],
                             sticker_id=created_sticker.id,
                         )
 
@@ -224,14 +225,14 @@ class TestMessages:
                     )
                     assert response.status_code == 200
                     result = response.json()
-                    assert result["status"] == "created"
-                    assert "message_id" in result
+                    MessageResponse.model_validate(result)  # ответ - созданное сообщение
+                    assert "id" in result
 
                     # Проверяем, что сообщение создано
                     async for session in test_db.create_session():
                         message = await MessageDatabaseAssertions.assert_message_exists(
                             session=session,
-                            message_id=result["message_id"],
+                            message_id=result["id"],
                             sender_id=created_user_1.id,
                             content=data["content"],
                         )
@@ -270,7 +271,7 @@ class TestMessages:
                     async for session in test_db.create_session():
                         await MessageDatabaseAssertions.assert_reply_to_message(
                             session=session,
-                            message_id=result["message_id"],
+                            message_id=result["id"],
                             reply_to_id=reply_to_id,
                             content=data["content"],
                         )
@@ -302,7 +303,7 @@ class TestMessages:
                     async for session in test_db.create_session():
                         await MessageDatabaseAssertions.assert_sticker_message(
                             session=session,
-                            message_id=result["message_id"],
+                            message_id=result["id"],
                             sticker_id=created_sticker.id,
                         )
 
@@ -337,13 +338,13 @@ class TestMessages:
                     async for session in test_db.create_session():
                         await MessageDatabaseAssertions.assert_reply_to_message(
                             session=session,
-                            message_id=result["message_id"],
+                            message_id=result["id"],
                             reply_to_id=reply_to_id,
                             content=data["content"],
                         )
                         await MessageDatabaseAssertions.assert_sticker_message(
                             session=session,
-                            message_id=result["message_id"],
+                            message_id=result["id"],
                             sticker_id=created_sticker.id,
                         )
 
@@ -613,7 +614,7 @@ class TestMessages:
                 async for session in test_db.create_session():
                     message = await MessageDatabaseAssertions.assert_message_exists(
                         session=session,
-                        message_id=result["message_id"],
+                        message_id=result["id"],
                         sender_id=created_user_1.id,
                     )
                     assert message.type == MessageType.FILE
@@ -656,7 +657,7 @@ class TestMessages:
                 async for session in test_db.create_session():
                     message = await MessageDatabaseAssertions.assert_message_exists(
                         session=session,
-                        message_id=result["message_id"],
+                        message_id=result["id"],
                         sender_id=created_user_1.id,
                     )
                     assert message.type == MessageType.IMAGE
@@ -700,7 +701,7 @@ class TestMessages:
                 async for session in test_db.create_session():
                     message = await MessageDatabaseAssertions.assert_message_exists(
                         session=session,
-                        message_id=result["message_id"],
+                        message_id=result["id"],
                         sender_id=created_user_1.id,
                     )
                     assert message.type == MessageType.VOICE
@@ -824,9 +825,10 @@ class TestMessages:
                 dict,
                 200,
             )
-            result = response.json()
-            assert result["id"] == str(created_message_in_dialog_1_2.id)
-            assert result["content"] == "Edited message content"
+            result = MessageUpdateResponse.model_validate(response.json())
+            assert result.id == created_message_in_dialog_1_2.id
+            assert result.chat_id == created_message_in_dialog_1_2.dialog_id
+            assert result.changes == {"content": "Edited message content"}
 
             async for session in test_db.create_session():
                 message = await MessageDatabaseAssertions.assert_message_exists(
@@ -868,7 +870,7 @@ class TestMessages:
             )
 
             assert response.status_code == 200
-            assert response.json()["reply_message_id"] == str(reply_message.id)
+            assert response.json()["changes"]["reply_message_id"] == str(reply_message.id)
 
             async for session in test_db.create_session():
                 await MessageDatabaseAssertions.assert_reply_to_message(
@@ -882,45 +884,28 @@ class TestMessages:
         async def test_delete_reply_message_success(
             self,
             auth_client_user_1,
-            created_message_in_dialog_1_2,
+            created_message_with_reply_message_in_dialog_1_2,
             test_db,
         ):
             """Тест: удаление ответного сообщения (успешно)"""
-            async for session in test_db.create_session():
-                from src.models import Messages
-                from src.crud import MessageCRUD
-
-                reply_message = Messages(
-                    sender_id=created_message_in_dialog_1_2.sender_id,
-                    dialog_id=created_message_in_dialog_1_2.dialog_id,
-                    type=MessageType.TEXT,
-                    content="Reply target",
-                )
-                reply_message = await MessageCRUD.create_message(reply_message, session)
-                created_message_in_dialog_1_2.reply_to_id = reply_message.id
-                await MessageCRUD.update_message(
-                    created_message_in_dialog_1_2,
-                    session,
-                )
 
             data = MessagesDataFactory.update_message_data(
-                created_message_in_dialog_1_2.id,
-                reply_message_delete="true",
+                created_message_with_reply_message_in_dialog_1_2.id,
+                reply_message_delete=True,
             )
             response = await auth_client_user_1.put(
                 TestMessages.update_message_url,
                 data=data,
             )
-
             assert response.status_code == 200
-            assert response.json()["reply_message_delete"] is True
+            assert response.json()["changes"] == {"reply_message_id": None}
 
             async for session in test_db.create_session():
                 message = await MessageDatabaseAssertions.assert_message_exists(
                     session=session,
-                    message_id=created_message_in_dialog_1_2.id,
-                    sender_id=created_message_in_dialog_1_2.sender_id,
-                    content=created_message_in_dialog_1_2.content,
+                    message_id=created_message_with_reply_message_in_dialog_1_2.id,
+                    sender_id=created_message_with_reply_message_in_dialog_1_2.sender_id,
+                    content=created_message_with_reply_message_in_dialog_1_2.content,
                 )
                 assert message.reply_to_id is None
 
@@ -932,7 +917,8 @@ class TestMessages:
             test_db,
         ):
             """Тест: преобразование текстового сообщения в файловое (успешно)"""
-            file_url = "user_files/chats/file/test.txt"
+            # файл должен лежать в папке этого же чата
+            file_url = f"user_files/chats/{created_message_in_dialog_1_2.dialog_id}/file/test.txt"
             data = MessagesDataFactory.update_message_data(
                 created_message_in_dialog_1_2.id,
                 file_url=file_url,
@@ -944,7 +930,7 @@ class TestMessages:
             )
 
             assert response.status_code == 200
-            assert response.json()["file_url"] == file_url
+            assert response.json()["changes"] == {"file_url": file_url, "type": "file"}
 
             async for session in test_db.create_session():
                 message = await MessageDatabaseAssertions.assert_message_exists(
@@ -980,7 +966,7 @@ class TestMessages:
                     files={"message_file": ("test.txt", file, "text/plain")},
                 )
             assert create_response.status_code == 200
-            message_id = create_response.json()["message_id"]
+            message_id = create_response.json()["id"]
 
             async for session in test_db.create_session():
                 old_message = await MessageDatabaseAssertions.assert_message_exists(
@@ -1000,7 +986,7 @@ class TestMessages:
                 )
 
             assert update_response.status_code == 200
-            result = update_response.json()
+            result = update_response.json()["changes"]
             assert "file_url" in result
 
             async for session in test_db.create_session():
@@ -1049,7 +1035,7 @@ class TestMessages:
             )
 
             assert response.status_code == 200
-            assert response.json()["file_delete"] is True
+            assert response.json()["changes"] == {"file_url": None, "type": "text"}
 
             async for session in test_db.create_session():
                 updated = await MessageDatabaseAssertions.assert_message_exists(
@@ -1105,7 +1091,7 @@ class TestMessages:
             )
 
             assert response.status_code == 200
-            assert response.json()["sticker_id"] == str(sticker.id)
+            assert response.json()["changes"] == {"sticker_id": str(sticker.id)}
 
             async for session in test_db.create_session():
                 await MessageDatabaseAssertions.assert_sticker_message(
@@ -1332,4 +1318,72 @@ class TestMessages:
             HttpAssertions.assert_unauthorized_error(
                 response=response,
                 expected_message="Вы не авторизованы! Войдите пожалуйста в аккаунт",
+            )
+
+    class TestMessageFileOwnership:
+        """file_url в сообщении должен указывать на файл из папки этого же чата"""
+
+        @pytest.mark.asyncio
+        async def test_create_message_with_file_of_another_chat_fail(
+            self, auth_client_user_1, created_dialog_user1_user2
+        ):
+            """Тест: нельзя создать сообщение с файлом из другого чата"""
+            data = MessagesDataFactory.create_message_data(
+                chat_type=ChatType.DIALOGS,
+                chat_id=str(created_dialog_user1_user2.id),
+                message_type=MessageType.FILE,
+                file_url=f"user_files/chats/{uuid4()}/file/foreign.txt",
+            )
+
+            response = await auth_client_user_1.post(
+                TestMessages.create_message_url,
+                data=data,
+            )
+
+            HttpAssertions.assert_error_response(
+                response, "Файл не относится к этому чату", 400
+            )
+
+        @pytest.mark.asyncio
+        @pytest.mark.parametrize(
+            "file_url",
+            ["/etc/passwd", "user_files/chats/../../.env"],
+        )
+        async def test_create_message_with_unsafe_file_url_fail(
+            self, auth_client_user_1, created_dialog_user1_user2, file_url
+        ):
+            """Тест: абсолютные пути и '..' в file_url отклоняются"""
+            data = MessagesDataFactory.create_message_data(
+                chat_type=ChatType.DIALOGS,
+                chat_id=str(created_dialog_user1_user2.id),
+                message_type=MessageType.FILE,
+                file_url=file_url,
+            )
+
+            response = await auth_client_user_1.post(
+                TestMessages.create_message_url,
+                data=data,
+            )
+
+            HttpAssertions.assert_error_response(
+                response, "Файл не относится к этому чату", 400
+            )
+
+        @pytest.mark.asyncio
+        async def test_update_message_with_file_of_another_chat_fail(
+            self, auth_client_user_1, created_message_in_dialog_1_2
+        ):
+            """Тест: нельзя заменить файл сообщения файлом из другого чата"""
+            data = MessagesDataFactory.update_message_data(
+                created_message_in_dialog_1_2.id,
+                file_url=f"user_files/chats/{uuid4()}/file/foreign.txt",
+            )
+
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=data,
+            )
+
+            HttpAssertions.assert_error_response(
+                response, "Файл не относится к этому чату", 400
             )
