@@ -8,7 +8,10 @@ from src.services.files import MessageFileService, GroupFileService, UserFileSer
 
 
 class TestMessageFileService:
+    """Тесты файлового сервиса сообщений: пути, имена, типы, проверка принадлежности чату"""
+
     def test_chat_dir(self):
+        """Тест: директория файлов чата - user_files/chats/{chat_id}"""
         chat_id = uuid4()
 
         assert MessageFileService.chat_dir(chat_id) == Path(
@@ -16,6 +19,7 @@ class TestMessageFileService:
         )
 
     def test_generate_path_structure(self):
+        """Тест: путь нового файла - user_files/chats/{chat_id}/{file_type}/{uuid}_{filename}"""
         chat_id = uuid4()
 
         path = MessageFileService.generate_path(
@@ -28,6 +32,7 @@ class TestMessageFileService:
         assert path.name.endswith("_photo.png")
 
     def test_generate_path_is_unique(self):
+        """Тест: для одного и того же файла каждый раз генерируется уникальный путь"""
         chat_id = uuid4()
 
         paths = {
@@ -49,9 +54,11 @@ class TestMessageFileService:
         ],
     )
     def test_extract_filename(self, stored, expected):
+        """Тест: исходное имя файла достаётся из пути (отрезается uuid-префикс, подчёркивания в имени сохраняются)"""
         assert MessageFileService.extract_filename(stored) == expected
 
     def test_generated_path_roundtrip_filename(self):
+        """Тест: из сгенерированного пути извлекается то же имя файла, что было передано"""
         path = MessageFileService.generate_path(
             uuid4(), AvailableMediaType.FILE, "my_file_v2.txt", "tanya"
         )
@@ -70,13 +77,16 @@ class TestMessageFileService:
         ],
     )
     def test_get_message_type(self, file_url, expected):
+        """Тест: тип сообщения определяется по расширению файла (image, voice, file)"""
         assert MessageFileService.get_message_type(file_url) == expected
 
     def test_get_message_type_unknown_extension_is_file(self):
         # неизвестное расширение -> application/octet-stream -> "file"
+        """Тест: неизвестное расширение -> тип file"""
         assert MessageFileService.get_message_type("data.xyz") == AvailableMediaType.FILE
 
     def test_ensure_belongs_to_chat_ok(self):
+        """Тест: файл из папки этого чата проходит проверку"""
         chat_id = uuid4()
         path = MessageFileService.generate_path(
             chat_id, AvailableMediaType.FILE, "a.txt", "tanya"
@@ -85,6 +95,7 @@ class TestMessageFileService:
         MessageFileService.ensure_belongs_to_chat(str(path), chat_id)
 
     def test_ensure_belongs_to_chat_other_chat(self):
+        """Тест: файл из папки другого чата -> ошибка 400"""
         path = MessageFileService.generate_path(
             uuid4(), AvailableMediaType.FILE, "a.txt", "tanya"
         )
@@ -99,6 +110,7 @@ class TestMessageFileService:
         ["/etc/passwd", "user_files/chats/../../.env", "", "avatars/groups/x.jpg"],
     )
     def test_ensure_belongs_to_chat_unsafe(self, file_url):
+        """Тест: абсолютные пути, '..' и пути вне папки чатов отклоняются"""
         with pytest.raises(InvalidMessageFileUrlError):
             MessageFileService.ensure_belongs_to_chat(file_url, uuid4())
 
@@ -120,6 +132,7 @@ class TestMessageFileService:
         assert calls == []
 
     async def test_delete_unused_deletes_own_chat_file(self, monkeypatch):
+        """Тест: неиспользованный файл из папки своего чата удаляется"""
         from src.services.files import common
 
         chat_id = uuid4()
@@ -160,7 +173,10 @@ class TestMessageFileService:
 
 
 class TestGroupFileService:
+    """Тесты файлового сервиса групп: путь и проверка принадлежности аватарки"""
+
     def test_generate_avatar_path(self):
+        """Тест: путь аватарки - avatars/groups/{group_id}_{filename}"""
         group_id = uuid4()
 
         path = GroupFileService.generate_avatar_path(group_id, "ava.png")
@@ -168,6 +184,7 @@ class TestGroupFileService:
         assert path == Path("avatars", "groups", f"{group_id}_ava.png")
 
     def test_avatar_belongs_to_group_ok(self):
+        """Тест: аватарка этой группы проходит проверку"""
         group_id = uuid4()
         path = GroupFileService.generate_avatar_path(group_id, "ava.png")
 
@@ -186,6 +203,7 @@ class TestGroupFileService:
         ],
     )
     def test_avatar_does_not_belong(self, avatar_url):
+        """Тест: аватарка другой группы, чужая папка, '..', вложенные и абсолютные пути -> ошибка 422"""
         group_id = uuid4()
         avatar_url = avatar_url.format(group=group_id, other=uuid4())
 
@@ -196,7 +214,10 @@ class TestGroupFileService:
 
 
 class TestUserFileService:
+    """Тесты файлового сервиса пользователей"""
+
     def test_generate_avatar_path(self):
+        """Тест: путь аватарки пользователя - avatars/users/{user_id}_{filename}"""
         user_id = uuid4()
 
         assert UserFileService.generate_avatar_path(user_id, "me.jpg") == Path(

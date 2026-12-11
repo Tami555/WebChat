@@ -31,6 +31,7 @@ class TestIsInsideDirectory:
         ],
     )
     def test_inside(self, file_url):
+        """Тест: путь внутри директории принимается"""
         assert common.is_inside_directory(file_url, self.directory) is True
 
     @pytest.mark.parametrize(
@@ -47,6 +48,7 @@ class TestIsInsideDirectory:
         ],
     )
     def test_outside(self, file_url):
+        """Тест: другой чат, похожее имя папки, '..' и абсолютные пути отклоняются"""
         assert common.is_inside_directory(file_url, self.directory) is False
 
 
@@ -54,6 +56,7 @@ class TestCheckAvatarFile:
     """Проверка файла аватарки: тип и размер"""
 
     async def test_valid_image_passes_and_cursor_is_reset(self):
+        """Тест: корректное изображение проходит проверку, после неё файл читается с начала"""
         avatar = make_upload(b"\xff\xd8\xff", "image/jpeg", "a.jpg")
 
         await common.check_avatar_file(avatar)
@@ -63,6 +66,7 @@ class TestCheckAvatarFile:
 
     @pytest.mark.parametrize("content_type", ["text/plain", "application/pdf", "audio/mpeg"])
     async def test_not_image(self, content_type):
+        """Тест: не изображение -> ошибка 415 с указанием типа"""
         avatar = make_upload(b"data", content_type)
 
         with pytest.raises(InvalidAvatarFileError) as exc:
@@ -72,6 +76,7 @@ class TestCheckAvatarFile:
         assert content_type in exc.value.message
 
     async def test_too_large(self):
+        """Тест: файл больше допустимого размера -> ошибка 413"""
         max_mb = get_settings().files.avatar_max_size_mb
         avatar = make_upload(b"\xff" * (max_mb * 1024 * 1024 + 1), "image/png")
 
@@ -81,6 +86,7 @@ class TestCheckAvatarFile:
         assert exc.value.status_code == 413
 
     async def test_exactly_max_size_is_allowed(self):
+        """Тест: файл ровно максимального размера допустим"""
         max_mb = get_settings().files.avatar_max_size_mb
         avatar = make_upload(b"\xff" * (max_mb * 1024 * 1024), "image/png")
 
@@ -88,6 +94,9 @@ class TestCheckAvatarFile:
 
 
 class TestDeleteFile:
+    """Тесты общей функции удаления файла"""
+
     @pytest.mark.parametrize("file_url", [None, ""])
     async def test_empty_url_returns_false(self, file_url):
+        """Тест: пустой url (None или пустая строка) -> False, ничего не удаляется"""
         assert await common.delete_file(file_url) is False

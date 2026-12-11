@@ -18,6 +18,8 @@ from tests.helpers.assertions import WsAssertions
 
 
 class Echo(BaseModel):
+    """Тестовая схема данных команды"""
+
     text: str
 
 
@@ -99,7 +101,10 @@ async def send(dispatcher, ws, raw) -> list[dict]:
 
 
 class TestAck:
+    """Тесты ответа ack на успешную команду"""
+
     async def test_ack_with_result_and_request_id(self, dispatcher, ws):
+        """Тест: ack содержит результат обработчика и request_id команды"""
         frames = await send(
             dispatcher,
             ws,
@@ -111,6 +116,7 @@ class TestAck:
         assert data["echo"] == "hi"
 
     async def test_ack_without_request_id(self, dispatcher, ws):
+        """Тест: если клиент не передал request_id, в ack он равен None"""
         frames = await send(
             dispatcher, ws, {"type": "message_create", "data": {"text": "hi"}}
         )
@@ -118,11 +124,13 @@ class TestAck:
         WsAssertions.assert_ack(frames[0], None)
 
     async def test_command_without_data_field(self, dispatcher, ws):
+        """Тест: команда без поля data обрабатывается"""
         frames = await send(dispatcher, ws, {"type": "ping", "request_id": "p"})
 
         WsAssertions.assert_ack(frames[0], "p")
 
     async def test_ack_result_is_json_serializable(self, dispatcher, ws):
+        """Тест: UUID и datetime в результате превращаются в строки, кадр сериализуется в JSON"""
         frames = await send(dispatcher, ws, {"type": "ping", "request_id": "p"})
 
         data = WsAssertions.assert_ack(frames[0], "p")
@@ -131,11 +139,13 @@ class TestAck:
         json.dumps(frames[0])
 
     async def test_ack_with_empty_result(self, dispatcher, ws):
+        """Тест: обработчик ничего не вернул -> ack с data=None"""
         frames = await send(dispatcher, ws, {"type": "leave_chat", "request_id": "x"})
 
         assert WsAssertions.assert_ack(frames[0], "x") is None
 
     async def test_no_ack_when_disabled(self, dispatcher, ws):
+        """Тест: для команды с ack=False ответ не отправляется"""
         frames = await send(
             dispatcher, ws, {"type": "typing", "request_id": "t", "data": {"text": "a"}}
         )
@@ -143,6 +153,7 @@ class TestAck:
         assert frames == []
 
     async def test_handler_gets_session_and_user(self, router, ws, sessions):
+        """Тест: обработчик получает контекст с пользователем, сокетом и сессией"""
         seen = {}
 
         @router.on(T.MESSAGE_UPDATE)
@@ -159,7 +170,10 @@ class TestAck:
 
 
 class TestSessions:
+    """Тесты работы с сессией БД на каждую команду"""
+
     async def test_new_session_for_every_command(self, dispatcher, ws, sessions):
+        """Тест: на каждую команду открывается и закрывается своя сессия"""
         for _ in range(3):
             await dispatcher.dispatch(
                 {"type": "message_create", "data": {"text": "x"}}, ws, USER
@@ -169,6 +183,7 @@ class TestSessions:
         assert sessions.closed == 3
 
     async def test_session_closed_after_handler_error(self, dispatcher, ws, sessions):
+        """Тест: сессия закрывается, даже если обработчик упал"""
         await dispatcher.dispatch({"type": "group_leave"}, ws, USER)
 
         assert sessions.opened == sessions.closed == 1
@@ -182,7 +197,10 @@ class TestSessions:
 
 
 class TestErrors:
+    """Тесты ответа error на неуспешную команду"""
+
     async def test_unknown_command_type(self, dispatcher, ws):
+        """Тест: неизвестный тип команды -> error WebSocketCommandTypeNotFoundError"""
         frames = await send(dispatcher, ws, {"type": "no_such", "request_id": "r"})
 
         WsAssertions.assert_error(
@@ -190,6 +208,7 @@ class TestErrors:
         )
 
     async def test_app_exception_becomes_error_frame(self, dispatcher, ws):
+        """Тест: исключение приложения превращается в error с code и message"""
         frames = await send(dispatcher, ws, {"type": "group_delete", "request_id": "r"})
 
         WsAssertions.assert_error(
@@ -200,6 +219,7 @@ class TestErrors:
         )
 
     async def test_invalid_data(self, dispatcher, ws):
+        """Тест: невалидные данные команды -> error ValidationError с указанием поля"""
         frames = await send(
             dispatcher, ws, {"type": "message_create", "request_id": "r", "data": {}}
         )
@@ -208,6 +228,7 @@ class TestErrors:
         assert "text" in data["message"]  # указано проблемное поле
 
     async def test_invalid_data_type(self, dispatcher, ws):
+        """Тест: данные неверного типа -> error ValidationError"""
         frames = await send(
             dispatcher,
             ws,
@@ -218,6 +239,7 @@ class TestErrors:
 
     @pytest.mark.parametrize("raw", [[], "ping", 5, None, {"data": {}}])
     async def test_invalid_frame_structure(self, dispatcher, ws, raw):
+        """Тест: кадр неверной структуры (не объект, без type) -> error ValidationError без request_id"""
         frames = await send(dispatcher, ws, raw)
 
         WsAssertions.assert_error(frames[0], code="ValidationError", request_id=None)
@@ -225,11 +247,13 @@ class TestErrors:
     async def test_too_long_request_id_is_rejected_but_echoed_truncated(
         self, dispatcher, ws
     ):
+        """Тест: слишком длинный request_id отклоняется, в ответ возвращается его обрезанная до 64 символов версия"""
         frames = await send(dispatcher, ws, {"type": "ping", "request_id": "a" * 100})
 
         WsAssertions.assert_error(frames[0], code="ValidationError", request_id="a" * 64)
 
     async def test_unexpected_exception_does_not_leak_details(self, dispatcher, ws):
+        """Тест: неожиданная ошибка -> InternalError, внутренние детали клиенту не отдаются"""
         frames = await send(dispatcher, ws, {"type": "group_leave", "request_id": "r"})
 
         data = WsAssertions.assert_error(frames[0], code="InternalError", request_id="r")
@@ -237,6 +261,7 @@ class TestErrors:
         assert "secret" not in json.dumps(frames[0])
 
     async def test_only_one_reply_per_command(self, dispatcher, ws):
+        """Тест: на одну команду приходит ровно один ответ"""
         await dispatcher.dispatch({"type": "group_delete", "request_id": "r"}, ws, USER)
 
         assert len(ws.sent) == 1
@@ -249,6 +274,7 @@ class TestErrors:
         assert ws.sent == []
 
     async def test_all_frames_have_uniform_format(self, dispatcher, ws):
+        """Тест: и ack, и error имеют единый формат кадра"""
         for raw in (
             {"type": "ping", "request_id": "1"},
             {"type": "unknown", "request_id": "2"},

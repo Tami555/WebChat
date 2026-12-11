@@ -15,9 +15,12 @@ def system_messages(client) -> list[str]:
 
 
 class TestGroupCreate:
+    """Тесты ws-команды group_create"""
+
     async def test_create_group(
         self, ws_user_1, ws_user_2, ws_user_3, created_user_2, created_user_3, test_db
     ):
+        """Тест: группа создаётся, создатель получает ack, добавленные участники - событие group_created"""
         reply = await ws_user_1.request(
             "group_create",
             {
@@ -54,6 +57,7 @@ class TestGroupCreate:
 
     @pytest.mark.parametrize("title", ["", "   ", "a" * 101])
     async def test_invalid_title(self, ws_user_1, title):
+        """Тест: пустое или слишком длинное название -> error ValidationError"""
         reply = await ws_user_1.request(
             "group_create", {"title": title, "is_private": False}
         )
@@ -61,11 +65,13 @@ class TestGroupCreate:
         WsAssertions.assert_error(reply, code="ValidationError")
 
     async def test_is_private_required(self, ws_user_1):
+        """Тест: без is_private -> error ValidationError"""
         reply = await ws_user_1.request("group_create", {"title": "G"})
 
         WsAssertions.assert_error(reply, code="ValidationError")
 
     async def test_creator_in_members(self, ws_user_1):
+        """Тест: создатель в списке участников -> error CreatorIsNotMemberError"""
         reply = await ws_user_1.request(
             "group_create",
             {
@@ -78,6 +84,7 @@ class TestGroupCreate:
         WsAssertions.assert_error(reply, code="CreatorIsNotMemberError")
 
     async def test_unknown_member(self, ws_user_1):
+        """Тест: несуществующий участник -> error UserNotFoundError"""
         reply = await ws_user_1.request(
             "group_create",
             {"title": "G", "is_private": False, "members": [str(uuid4())]},
@@ -87,9 +94,12 @@ class TestGroupCreate:
 
 
 class TestGroupUpdate:
+    """Тесты ws-команды group_update"""
+
     async def test_update_title(
         self, ws_user_1, ws_user_2, ws_user_3, created_group_user1_user2_user3, test_db
     ):
+        """Тест: смена названия, админ получает ack, остальные участники - событие group_updated"""
         group_id = created_group_user1_user2_user3.id
 
         reply = await ws_user_1.request(
@@ -112,6 +122,7 @@ class TestGroupUpdate:
     async def test_update_avatar_url(
         self, ws_user_1, ws_user_2, created_group_user1_user2_user3
     ):
+        """Тест: привязка аватарки по ссылке, участники получают изменение"""
         group_id = created_group_user1_user2_user3.id
         avatar_url = f"avatars/groups/{group_id}_ava.png"
 
@@ -126,6 +137,7 @@ class TestGroupUpdate:
     async def test_delete_avatar(
         self, ws_user_1, ws_user_2, created_group_with_avatar
     ):
+        """Тест: удаление аватарки, участники получают изменение"""
         reply = await ws_user_1.request(
             "group_update",
             {"group_id": str(created_group_with_avatar.id), "avatar_delete": True},
@@ -137,6 +149,7 @@ class TestGroupUpdate:
     async def test_foreign_avatar_url(
         self, ws_user_1, created_group_user1_user2_user3, created_group_user1_user3
     ):
+        """Тест: аватарка другой группы -> error InvalidGroupAvatarUrlError"""
         foreign = f"avatars/groups/{created_group_user1_user3.id}_ava.png"
 
         reply = await ws_user_1.request(
@@ -152,6 +165,7 @@ class TestGroupUpdate:
     async def test_not_admin(
         self, ws_user_2, ws_user_1, created_group_user1_user2_user3
     ):
+        """Тест: не админ -> error UserIsNotGroupAdminError, остальным ничего не рассылается"""
         reply = await ws_user_2.request(
             "group_update",
             {"group_id": str(created_group_user1_user2_user3.id), "title": "Hack"},
@@ -162,6 +176,7 @@ class TestGroupUpdate:
         assert ws_user_1.ws.sent == []
 
     async def test_nothing_to_update(self, ws_user_1, created_group_user1_user2_user3):
+        """Тест: нечего менять -> error EmptyGroupUpdateError"""
         reply = await ws_user_1.request(
             "group_update", {"group_id": str(created_group_user1_user2_user3.id)}
         )
@@ -169,6 +184,7 @@ class TestGroupUpdate:
         WsAssertions.assert_error(reply, code="EmptyGroupUpdateError")
 
     async def test_group_not_found(self, ws_user_1):
+        """Тест: несуществующая группа -> error GroupNotFoundError"""
         reply = await ws_user_1.request(
             "group_update", {"group_id": str(uuid4()), "title": "x"}
         )
@@ -176,11 +192,13 @@ class TestGroupUpdate:
         WsAssertions.assert_error(reply, code="GroupNotFoundError")
 
     async def test_group_id_required(self, ws_user_1):
+        """Тест: без group_id -> error ValidationError"""
         reply = await ws_user_1.request("group_update", {"title": "x"})
 
         WsAssertions.assert_error(reply, code="ValidationError")
 
     async def test_title_null(self, ws_user_1, created_group_user1_user2_user3):
+        """Тест: название null -> error ValidationError"""
         reply = await ws_user_1.request(
             "group_update",
             {"group_id": str(created_group_user1_user2_user3.id), "title": None},
@@ -190,9 +208,12 @@ class TestGroupUpdate:
 
 
 class TestGroupDelete:
+    """Тесты ws-команды group_delete"""
+
     async def test_delete(
         self, ws_user_1, ws_user_2, ws_user_3, created_group_user1_user2_user3, test_db
     ):
+        """Тест: группа удаляется, все бывшие участники получают событие group_deleted"""
         group_id = created_group_user1_user2_user3.id
 
         reply = await ws_user_1.request("group_delete", {"group_id": str(group_id)})
@@ -210,6 +231,7 @@ class TestGroupDelete:
     async def test_delete_group_with_messages(
         self, ws_user_1, group_with_avatar_and_messages
     ):
+        """Тест: вместе с группой удаляются её сообщения, ack содержит их количество"""
         reply = await ws_user_1.request(
             "group_delete", {"group_id": str(group_with_avatar_and_messages.id)}
         )
@@ -219,6 +241,7 @@ class TestGroupDelete:
     async def test_only_creator_can_delete(
         self, ws_user_2, ws_user_1, created_group_user1_user2_user3
     ):
+        """Тест: не создатель -> error UserIsNotGroupCreatorError, событий нет"""
         reply = await ws_user_2.request(
             "group_delete", {"group_id": str(created_group_user1_user2_user3.id)}
         )
@@ -227,12 +250,15 @@ class TestGroupDelete:
         assert ws_user_1.ws.sent == []
 
     async def test_group_not_found(self, ws_user_1):
+        """Тест: несуществующая группа -> error GroupNotFoundError"""
         reply = await ws_user_1.request("group_delete", {"group_id": str(uuid4())})
 
         WsAssertions.assert_error(reply, code="GroupNotFoundError")
 
 
 class TestGroupMembersAdd:
+    """Тесты ws-команды group_members_add"""
+
     async def test_add_member(
         self,
         ws_user_1,
@@ -242,6 +268,7 @@ class TestGroupMembersAdd:
         created_group_user1_user3,
         test_db,
     ):
+        """Тест: старые участники получают список новых, новый участник - саму группу, инициатор - только ack"""
         group_id = created_group_user1_user3.id
 
         reply = await ws_user_1.request(
@@ -271,6 +298,7 @@ class TestGroupMembersAdd:
     async def test_system_message_for_everyone(
         self, ws_user_1, ws_user_2, ws_user_3, created_user_2, created_group_user1_user3, test_db
     ):
+        """Тест: системное сообщение о добавлении получают все (и сохраняется в БД)"""
         await ws_user_1.request(
             "group_members_add",
             {
@@ -290,6 +318,7 @@ class TestGroupMembersAdd:
     async def test_already_member(
         self, ws_user_1, created_user_3, created_group_user1_user3
     ):
+        """Тест: пользователь уже в группе -> error MemberAlreadyExistsError"""
         reply = await ws_user_1.request(
             "group_members_add",
             {
@@ -301,6 +330,7 @@ class TestGroupMembersAdd:
         WsAssertions.assert_error(reply, code="MemberAlreadyExistsError")
 
     async def test_unknown_user(self, ws_user_1, created_group_user1_user3):
+        """Тест: несуществующий пользователь -> error UserNotFoundError"""
         reply = await ws_user_1.request(
             "group_members_add",
             {"group_id": str(created_group_user1_user3.id), "members": [str(uuid4())]},
@@ -324,6 +354,7 @@ class TestGroupMembersAdd:
     async def test_not_admin(
         self, ws_user_3, created_user_2, created_group_user1_user3
     ):
+        """Тест: не админ -> error UserIsNotGroupAdminError"""
         reply = await ws_user_3.request(
             "group_members_add",
             {
@@ -336,6 +367,8 @@ class TestGroupMembersAdd:
 
 
 class TestGroupMemberRemove:
+    """Тесты ws-команды group_member_remove"""
+
     async def test_remove_member(
         self,
         ws_user_1,
@@ -344,6 +377,7 @@ class TestGroupMemberRemove:
         created_group_user1_user2_user3,
         test_db,
     ):
+        """Тест: событие получают все, включая исключённого, а системное сообщение - только оставшиеся"""
         group_id = created_group_user1_user2_user3.id
 
         reply = await ws_user_1.request(
@@ -372,6 +406,7 @@ class TestGroupMemberRemove:
     async def test_cannot_remove_creator(
         self, ws_user_2, created_user_1, group_with_roles
     ):
+        """Тест: нельзя исключить создателя -> error CannotModifyGroupCreatorError"""
         reply = await ws_user_2.request(
             "group_member_remove",
             {"group_id": str(group_with_roles.id), "user_id": str(created_user_1.id)},
@@ -380,6 +415,7 @@ class TestGroupMemberRemove:
         WsAssertions.assert_error(reply, code="CannotModifyGroupCreatorError")
 
     async def test_not_admin(self, ws_user_3, created_user_2, group_with_roles):
+        """Тест: не админ -> error UserIsNotGroupAdminError"""
         reply = await ws_user_3.request(
             "group_member_remove",
             {"group_id": str(group_with_roles.id), "user_id": str(created_user_2.id)},
@@ -388,6 +424,7 @@ class TestGroupMemberRemove:
         WsAssertions.assert_error(reply, code="UserIsNotGroupAdminError")
 
     async def test_member_not_found(self, ws_user_1, created_group_user1_user2_user3):
+        """Тест: исключаемого нет в группе -> обычная ошибка (не InternalError)"""
         reply = await ws_user_1.request(
             "group_member_remove",
             {
@@ -401,9 +438,12 @@ class TestGroupMemberRemove:
 
 
 class TestGroupMemberRoleUpdate:
+    """Тесты ws-команды group_member_role_update"""
+
     async def test_make_admin(
         self, ws_user_1, ws_user_2, ws_user_3, group_with_roles, test_db
     ):
+        """Тест: участник становится админом, остальные получают событие group_member_role_updated"""
         from src.schemas.enums import GroupMemberRole
 
         reply = await ws_user_1.request(
@@ -428,6 +468,7 @@ class TestGroupMemberRoleUpdate:
         WsAssertions.assert_no_event(ws_user_1.ws, "group_member_role_updated")
 
     async def test_invalid_role(self, ws_user_1, group_with_roles, created_user_3):
+        """Тест: несуществующая роль -> error ValidationError"""
         reply = await ws_user_1.request(
             "group_member_role_update",
             {
@@ -440,6 +481,7 @@ class TestGroupMemberRoleUpdate:
         WsAssertions.assert_error(reply, code="ValidationError")
 
     async def test_not_admin(self, ws_user_3, created_user_2, group_with_roles):
+        """Тест: не админ -> error UserIsNotGroupAdminError"""
         reply = await ws_user_3.request(
             "group_member_role_update",
             {
@@ -453,9 +495,12 @@ class TestGroupMemberRoleUpdate:
 
 
 class TestGroupJoinLeave:
+    """Тесты ws-команд group_join и group_leave"""
+
     async def test_join_public_group(
         self, ws_user_1, ws_user_2, ws_user_3, created_group_user1_user3, test_db
     ):
+        """Тест: вступление в публичную группу, участники получают group_joined, системное сообщение видят все"""
         group_id = created_group_user1_user3.id
 
         reply = await ws_user_2.request("group_join", {"group_id": str(group_id)})
@@ -479,6 +524,7 @@ class TestGroupJoinLeave:
     async def test_join_private_group(
         self, ws_user_2, created_private_group_user1_user3
     ):
+        """Тест: вступление в приватную группу -> error GroupIsPrivateError"""
         reply = await ws_user_2.request(
             "group_join", {"group_id": str(created_private_group_user1_user3.id)}
         )
@@ -488,6 +534,7 @@ class TestGroupJoinLeave:
     async def test_join_when_already_member(
         self, ws_user_3, created_group_user1_user3
     ):
+        """Тест: пользователь уже в группе -> error MemberAlreadyExistsError"""
         reply = await ws_user_3.request(
             "group_join", {"group_id": str(created_group_user1_user3.id)}
         )
@@ -497,6 +544,7 @@ class TestGroupJoinLeave:
     async def test_leave_group(
         self, ws_user_1, ws_user_2, ws_user_3, created_group_user1_user2_user3, test_db
     ):
+        """Тест: выход из группы, остальные получают group_leaved, системное сообщение видят только оставшиеся"""
         group_id = created_group_user1_user2_user3.id
 
         reply = await ws_user_3.request("group_leave", {"group_id": str(group_id)})
@@ -520,6 +568,7 @@ class TestGroupJoinLeave:
     async def test_creator_cannot_leave(
         self, ws_user_1, created_group_user1_user2_user3
     ):
+        """Тест: создатель не может выйти -> error CannotModifyGroupCreatorError"""
         reply = await ws_user_1.request(
             "group_leave", {"group_id": str(created_group_user1_user2_user3.id)}
         )
@@ -527,6 +576,7 @@ class TestGroupJoinLeave:
         WsAssertions.assert_error(reply, code="CannotModifyGroupCreatorError")
 
     async def test_leave_not_a_member(self, ws_user_2, created_group_user1_user3):
+        """Тест: выход не участника -> обычная ошибка (не InternalError)"""
         reply = await ws_user_2.request(
             "group_leave", {"group_id": str(created_group_user1_user3.id)}
         )
@@ -536,9 +586,12 @@ class TestGroupJoinLeave:
 
 
 class TestGroupTransferOwner:
+    """Тесты ws-команды group_transfer_owner"""
+
     async def test_transfer(
         self, ws_user_1, ws_user_2, ws_user_3, created_group_user1_user2_user3, test_db
     ):
+        """Тест: права переданы, участники получают group_owner_changed и системное сообщение"""
         group_id = created_group_user1_user2_user3.id
 
         reply = await ws_user_1.request(
@@ -566,6 +619,7 @@ class TestGroupTransferOwner:
     async def test_only_creator(
         self, ws_user_2, created_user_3, created_group_user1_user2_user3
     ):
+        """Тест: не создатель -> error UserIsNotGroupCreatorError"""
         reply = await ws_user_2.request(
             "group_transfer_owner",
             {
@@ -579,6 +633,7 @@ class TestGroupTransferOwner:
     async def test_transfer_to_self(
         self, ws_user_1, created_group_user1_user2_user3
     ):
+        """Тест: передача самому себе -> error AlreadyGroupCreatorError"""
         reply = await ws_user_1.request(
             "group_transfer_owner",
             {
@@ -592,6 +647,7 @@ class TestGroupTransferOwner:
     async def test_new_owner_not_a_member(
         self, ws_user_1, created_user_2, created_group_user1_user3
     ):
+        """Тест: новый создатель не участник группы -> обычная ошибка (не InternalError)"""
         reply = await ws_user_1.request(
             "group_transfer_owner",
             {
@@ -605,9 +661,12 @@ class TestGroupTransferOwner:
 
 
 class TestAllFramesAreUniform:
+    """Тесты единого формата всех кадров сервера"""
+
     async def test_every_frame_received_in_a_scenario_has_uniform_format(
         self, ws_user_1, ws_user_2, ws_user_3, created_group_user1_user2_user3
     ):
+        """Тест: в сценарии с успешными командами и ошибкой все полученные кадры имеют формат type, request_id, data"""
         group_id = str(created_group_user1_user2_user3.id)
         await ws_user_1.send("group_update", {"group_id": group_id, "title": "A"})
         await ws_user_1.send("group_member_remove", {"group_id": group_id, "user_id": str(ws_user_3.user.id)})

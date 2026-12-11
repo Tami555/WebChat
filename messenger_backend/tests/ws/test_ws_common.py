@@ -7,7 +7,10 @@ from tests.helpers.assertions import WsAssertions
 
 
 class TestPing:
+    """Тесты ws-команды ping"""
+
     async def test_ping(self, ws_user_1):
+        """Тест: ping -> ack с временной меткой"""
         reply = await ws_user_1.request("ping")
 
         data = WsAssertions.assert_ack(reply)
@@ -15,9 +18,12 @@ class TestPing:
 
 
 class TestTyping:
+    """Тесты ws-команды typing (статус печатания)"""
+
     async def test_typing_is_sent_to_other_participant_without_ack(
         self, ws_user_1, ws_user_2, created_dialog_user1_user2
     ):
+        """Тест: собеседник получает событие typing, отправитель ack не получает"""
         frames = await ws_user_1.send(
             "typing",
             {
@@ -40,6 +46,7 @@ class TestTyping:
     async def test_typing_in_group_reaches_all_members_except_sender(
         self, ws_user_1, ws_user_2, ws_user_3, created_group_user1_user2_user3
     ):
+        """Тест: в группе событие typing получают все участники, кроме отправителя"""
         await ws_user_2.send(
             "typing",
             {
@@ -56,6 +63,7 @@ class TestTyping:
     async def test_typing_not_a_member_error(
         self, ws_user_2, ws_user_1, created_dialog_user1_user3
     ):
+        """Тест: не участник диалога -> error, событие никому не уходит"""
         frames = await ws_user_2.send(
             "typing",
             {
@@ -71,6 +79,7 @@ class TestTyping:
         assert ws_user_1.ws.sent == []
 
     async def test_typing_chat_not_found(self, ws_user_1):
+        """Тест: несуществующая группа -> error GroupNotFoundError"""
         frames = await ws_user_1.send(
             "typing", {"chat_id": str(uuid4()), "chat_type": "group"}
         )
@@ -78,6 +87,7 @@ class TestTyping:
         WsAssertions.assert_error(frames[0], code="GroupNotFoundError")
 
     async def test_typing_invalid_chat_type(self, ws_user_1):
+        """Тест: неизвестный тип чата -> error ValidationError"""
         frames = await ws_user_1.send(
             "typing", {"chat_id": str(uuid4()), "chat_type": "channel"}
         )
@@ -97,7 +107,10 @@ class TestTyping:
 
 
 class TestJoinLeaveChat:
+    """Тесты ws-команд join_chat и leave_chat (присутствие в чате)"""
+
     async def test_join_chat(self, ws_user_1, ws_manager, created_dialog_user1_user2):
+        """Тест: после join_chat пользователь числится в этом чате"""
         reply = await ws_user_1.request(
             "join_chat",
             {"chat_id": str(created_dialog_user1_user2.id), "chat_type": "dialog"},
@@ -110,6 +123,7 @@ class TestJoinLeaveChat:
         )
 
     async def test_leave_chat(self, ws_user_1, ws_manager, created_dialog_user1_user2):
+        """Тест: после leave_chat пользователь не числится ни в одном чате"""
         await ws_user_1.request(
             "join_chat",
             {"chat_id": str(created_dialog_user1_user2.id), "chat_type": "dialog"},
@@ -123,6 +137,7 @@ class TestJoinLeaveChat:
     async def test_join_chat_not_a_member(
         self, ws_user_2, ws_manager, created_dialog_user1_user3
     ):
+        """Тест: вход в чужой диалог -> error, в чат пользователь не попадает"""
         reply = await ws_user_2.request(
             "join_chat",
             {"chat_id": str(created_dialog_user1_user3.id), "chat_type": "dialog"},
@@ -134,6 +149,7 @@ class TestJoinLeaveChat:
     async def test_join_group_not_a_member(
         self, ws_user_2, ws_manager, created_group_user1_user3
     ):
+        """Тест: вход в группу, где пользователь не участник -> error UserIsNotGroupMemberError"""
         reply = await ws_user_2.request(
             "join_chat",
             {"chat_id": str(created_group_user1_user3.id), "chat_type": "group"},

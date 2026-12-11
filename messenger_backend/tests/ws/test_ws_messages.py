@@ -33,9 +33,12 @@ async def join(client, chat_id, chat_type: str):
 
 
 class TestMessageCreate:
+    """Тесты ws-команды message_create"""
+
     async def test_create_message_in_dialog(
         self, ws_user_1, ws_user_2, created_dialog_user1_user2, test_db
     ):
+        """Тест: сообщение создаётся, отправитель получает ack, собеседник - то же сообщение событием message_created"""
         reply = await ws_user_1.request(
             "message_create", dialog_message(created_dialog_user1_user2.id, "Hi!")
         )
@@ -59,6 +62,7 @@ class TestMessageCreate:
     async def test_create_message_in_group_reaches_all_members(
         self, ws_user_1, ws_user_2, ws_user_3, created_group_user1_user2_user3
     ):
+        """Тест: сообщение в группе получают все участники"""
         reply = await ws_user_1.request(
             "message_create", group_message(created_group_user1_user2_user3.id)
         )
@@ -70,6 +74,7 @@ class TestMessageCreate:
     async def test_message_becomes_last_message_of_chat(
         self, ws_user_1, created_dialog_user1_user2, test_db
     ):
+        """Тест: созданное сообщение становится последним сообщением чата"""
         from tests.helpers.assertions import DialogDatabaseAssertions
 
         reply = await ws_user_1.request(
@@ -85,6 +90,7 @@ class TestMessageCreate:
     async def test_reply_message(
         self, ws_user_1, created_message_in_dialog_1_2, created_dialog_user1_user2
     ):
+        """Тест: сообщение-ответ содержит данные исходного сообщения"""
         reply = await ws_user_1.request(
             "message_create",
             dialog_message(
@@ -99,9 +105,12 @@ class TestMessageCreate:
 
 
 class TestMessageReadStatuses:
+    """Тесты статусов прочтения сообщений"""
+
     async def test_recipient_outside_chat_gets_not_read_status(
         self, ws_user_1, ws_user_2, created_dialog_user1_user2, test_db
     ):
+        """Тест: получатель онлайн, но не в чате -> статус «не прочитано»"""
         reply = await ws_user_1.request(
             "message_create", dialog_message(created_dialog_user1_user2.id)
         )
@@ -115,6 +124,7 @@ class TestMessageReadStatuses:
     async def test_recipient_inside_chat_gets_read_status(
         self, ws_user_1, ws_user_2, created_dialog_user1_user2, test_db
     ):
+        """Тест: получатель сейчас в этом чате -> статус «прочитано»"""
         await join(ws_user_2, created_dialog_user1_user2.id, "dialog")
 
         reply = await ws_user_1.request(
@@ -149,6 +159,7 @@ class TestMessageReadStatuses:
         created_group_user1_user2_user3,
         test_db,
     ):
+        """Тест: в группе прочитали только те, кто в чате; у отправителя статуса нет"""
         group_id = created_group_user1_user2_user3.id
         await join(ws_user_2, group_id, "group")  # 2 в чате, 3 - нет
 
@@ -169,9 +180,12 @@ class TestMessageReadStatuses:
 
 
 class TestMessageCreateErrors:
+    """Тесты ошибок при создании сообщения"""
+
     async def test_not_a_dialog_member(
         self, ws_user_1, ws_user_2, created_dialog_user1_user3
     ):
+        """Тест: не участник диалога -> error, третьим лицам ничего не уходит"""
         reply = await ws_user_2.request(
             "message_create", dialog_message(created_dialog_user1_user3.id)
         )
@@ -180,6 +194,7 @@ class TestMessageCreateErrors:
         assert ws_user_1.ws.sent == []  # третьим лицам ничего не уходит
 
     async def test_not_a_group_member(self, ws_user_2, created_group_user1_user3):
+        """Тест: не участник группы -> error UserIsNotGroupMemberError"""
         reply = await ws_user_2.request(
             "message_create", group_message(created_group_user1_user3.id)
         )
@@ -187,11 +202,13 @@ class TestMessageCreateErrors:
         WsAssertions.assert_error(reply, code="UserIsNotGroupMemberError")
 
     async def test_chat_not_found(self, ws_user_1):
+        """Тест: несуществующий диалог -> error DialogNotFoundError"""
         reply = await ws_user_1.request("message_create", dialog_message(uuid4()))
 
         WsAssertions.assert_error(reply, code="DialogNotFoundError")
 
     async def test_text_without_content(self, ws_user_1, created_dialog_user1_user2):
+        """Тест: текстовое сообщение без текста -> error MissedDataForMessageTypeError"""
         data = dialog_message(created_dialog_user1_user2.id)
         data.pop("content")
 
@@ -202,6 +219,7 @@ class TestMessageCreateErrors:
     async def test_file_message_without_file_url(
         self, ws_user_1, created_dialog_user1_user2
     ):
+        """Тест: файловое сообщение без file_url -> error MissedDataForMessageTypeError"""
         reply = await ws_user_1.request(
             "message_create",
             dialog_message(created_dialog_user1_user2.id, message_type="file"),
@@ -212,6 +230,7 @@ class TestMessageCreateErrors:
     async def test_sticker_without_sticker_id(
         self, ws_user_1, created_dialog_user1_user2
     ):
+        """Тест: стикер без sticker_id -> error MissedDataForMessageTypeError"""
         reply = await ws_user_1.request(
             "message_create",
             dialog_message(created_dialog_user1_user2.id, message_type="sticker"),
@@ -222,6 +241,7 @@ class TestMessageCreateErrors:
     async def test_reply_to_unknown_message(
         self, ws_user_1, created_dialog_user1_user2
     ):
+        """Тест: ответ на несуществующее сообщение -> error MessageNotFoundError"""
         reply = await ws_user_1.request(
             "message_create",
             dialog_message(
@@ -232,6 +252,7 @@ class TestMessageCreateErrors:
         WsAssertions.assert_error(reply, code="MessageNotFoundError")
 
     async def test_invalid_message_type(self, ws_user_1, created_dialog_user1_user2):
+        """Тест: неизвестный тип сообщения -> error ValidationError"""
         reply = await ws_user_1.request(
             "message_create",
             dialog_message(created_dialog_user1_user2.id, message_type="hologram"),
@@ -242,6 +263,7 @@ class TestMessageCreateErrors:
     async def test_failed_message_is_not_delivered(
         self, ws_user_1, ws_user_2, created_dialog_user1_user2
     ):
+        """Тест: если сообщение не создалось, собеседник ничего не получает"""
         await ws_user_1.request(
             "message_create",
             dialog_message(created_dialog_user1_user2.id, reply_message_id=str(uuid4())),
@@ -251,6 +273,8 @@ class TestMessageCreateErrors:
 
 
 class TestMessageFiles:
+    """Тесты сообщений с файлами (принадлежность файла чату, удаление неиспользованных файлов)"""
+
     @staticmethod
     def write_file(relative_path: str) -> None:
         """Создает реальный файл в тестовом хранилище"""
@@ -263,6 +287,7 @@ class TestMessageFiles:
     async def test_file_message_with_own_chat_file(
         self, ws_user_1, ws_user_2, created_dialog_user1_user2
     ):
+        """Тест: файл из папки своего чата прикрепляется, собеседник получает сообщение с file_url"""
         chat_id = created_dialog_user1_user2.id
         file_url = f"user_files/chats/{chat_id}/file/uuid_report.txt"
         self.write_file(file_url)
@@ -298,6 +323,7 @@ class TestMessageFiles:
     async def test_unsafe_file_url(
         self, ws_user_1, created_dialog_user1_user2, file_url
     ):
+        """Тест: абсолютный путь и '..' в file_url -> error InvalidMessageFileUrlError"""
         reply = await ws_user_1.request(
             "message_create",
             dialog_message(
@@ -347,6 +373,8 @@ class TestMessageFiles:
 
 
 class TestMessageUpdate:
+    """Тесты ws-команды message_update"""
+
     async def test_update_content(
         self,
         ws_user_1,
@@ -355,6 +383,7 @@ class TestMessageUpdate:
         created_dialog_user1_user2,
         test_db,
     ):
+        """Тест: текст изменён, автор получает ack с changes, собеседник - то же событием message_updated"""
         message = created_message_in_dialog_1_2
 
         reply = await ws_user_1.request(
@@ -379,6 +408,7 @@ class TestMessageUpdate:
     async def test_update_message_in_group(
         self, ws_user_1, ws_user_2, ws_user_3, created_message_in_group_1_2_3
     ):
+        """Тест: изменение сообщения в группе получают все участники"""
         await ws_user_1.request(
             "message_update",
             {"id": str(created_message_in_group_1_2_3.id), "content": "Edited"},
@@ -390,6 +420,7 @@ class TestMessageUpdate:
     async def test_add_reply(
         self, ws_user_1, created_message_in_dialog_1_2, created_dialog_user1_user2, test_db
     ):
+        """Тест: добавление ответа - в changes и реально сохраняется в БД"""
         from src.models import Messages
         from src.crud import MessageCRUD
 
@@ -424,6 +455,7 @@ class TestMessageUpdate:
     async def test_not_the_author(
         self, ws_user_2, ws_user_1, created_message_in_dialog_1_2
     ):
+        """Тест: чужое сообщение -> error UserIsNotMessageSenderError, событий нет"""
         reply = await ws_user_2.request(
             "message_update",
             {"id": str(created_message_in_dialog_1_2.id), "content": "Hack"},
@@ -433,6 +465,7 @@ class TestMessageUpdate:
         assert ws_user_1.ws.sent == []
 
     async def test_message_not_found(self, ws_user_1):
+        """Тест: несуществующее сообщение -> error MessageNotFoundError"""
         reply = await ws_user_1.request(
             "message_update", {"id": str(uuid4()), "content": "x"}
         )
@@ -440,6 +473,7 @@ class TestMessageUpdate:
         WsAssertions.assert_error(reply, code="MessageNotFoundError")
 
     async def test_nothing_to_update(self, ws_user_1, created_message_in_dialog_1_2):
+        """Тест: только id без изменений -> error EmptyChangeMessageError"""
         reply = await ws_user_1.request(
             "message_update", {"id": str(created_message_in_dialog_1_2.id)}
         )
@@ -449,6 +483,7 @@ class TestMessageUpdate:
     async def test_same_content_is_not_a_change(
         self, ws_user_1, ws_user_2, created_message_in_dialog_1_2
     ):
+        """Тест: тот же текст не считается изменением -> error EmptyChangeMessageError, событий нет"""
         reply = await ws_user_1.request(
             "message_update",
             {
@@ -461,6 +496,7 @@ class TestMessageUpdate:
         assert ws_user_2.ws.sent == []
 
     async def test_contradictory_update(self, ws_user_1, created_message_in_dialog_1_2):
+        """Тест: новый текст и его удаление одновременно -> error ContradictoryMessageUpdateError"""
         reply = await ws_user_1.request(
             "message_update",
             {
@@ -475,6 +511,7 @@ class TestMessageUpdate:
     async def test_message_cannot_become_empty(
         self, ws_user_1, created_message_in_dialog_1_2
     ):
+        """Тест: удаление единственного текста -> error MessageBecomeEmptyError"""
         reply = await ws_user_1.request(
             "message_update",
             {"id": str(created_message_in_dialog_1_2.id), "content_delete": True},
@@ -485,6 +522,7 @@ class TestMessageUpdate:
     async def test_file_of_another_chat(
         self, ws_user_1, created_message_in_dialog_1_2
     ):
+        """Тест: файл из другого чата -> error InvalidMessageFileUrlError"""
         reply = await ws_user_1.request(
             "message_update",
             {
@@ -498,6 +536,7 @@ class TestMessageUpdate:
     async def test_edit_time_expired(
         self, ws_user_1, created_user_1, created_dialog_user1_user2, test_db
     ):
+        """Тест: время на редактирование истекло -> error MessageChangeTimeExpiredError"""
         from tests.fixtures.messages import create_message
         from src.core.config import get_settings
 

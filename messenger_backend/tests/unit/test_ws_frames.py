@@ -10,7 +10,10 @@ from src.schemas.enums import WebSocketEventType, ChatType
 
 
 class TestWebSocketCommand:
+    """Тесты формата команды клиента (кадр клиент -> сервер)"""
+
     def test_minimal_command(self):
+        """Тест: достаточно одного type, request_id=None, data={}"""
         command = WebSocketCommand.model_validate({"type": "ping"})
 
         assert command.type == "ping"
@@ -18,6 +21,7 @@ class TestWebSocketCommand:
         assert command.data == {}
 
     def test_full_command(self):
+        """Тест: команда с type, request_id и data"""
         command = WebSocketCommand.model_validate(
             {"type": "group_update", "request_id": "a1", "data": {"title": "x"}}
         )
@@ -26,10 +30,12 @@ class TestWebSocketCommand:
         assert command.data == {"title": "x"}
 
     def test_type_is_required(self):
+        """Тест: без type команда невалидна"""
         with pytest.raises(ValidationError):
             WebSocketCommand.model_validate({"data": {}})
 
     def test_request_id_max_length(self):
+        """Тест: request_id до 64 символов допустим, 65 -> ошибка"""
         WebSocketCommand.model_validate({"type": "ping", "request_id": "a" * 64})
 
         with pytest.raises(ValidationError):
@@ -37,28 +43,36 @@ class TestWebSocketCommand:
 
     @pytest.mark.parametrize("data", [[], "text", 5])
     def test_data_must_be_object(self, data):
+        """Тест: data должен быть объектом (не список, строка или число)"""
         with pytest.raises(ValidationError):
             WebSocketCommand.model_validate({"type": "ping", "data": data})
 
 
 class Payload(BaseModel):
+    """Тестовые данные кадра: UUID, datetime и Enum для проверки сериализации"""
+
     id: Any
     created_at: datetime
     chat_type: ChatType
 
 
 class TestWebSocketEvent:
+    """Тесты единого формата кадра сервера (type, request_id, data)"""
+
     def test_frame_has_uniform_format(self):
+        """Тест: кадр состоит ровно из type, request_id и data"""
         event = WebSocketEvent(type=WebSocketEventType.ACK, request_id="a1", data={"x": 1})
 
         assert event.to_dict() == {"type": "ack", "request_id": "a1", "data": {"x": 1}}
 
     def test_defaults(self):
+        """Тест: по умолчанию request_id и data равны None"""
         frame = WebSocketEvent(type=WebSocketEventType.TYPING).to_dict()
 
         assert frame == {"type": "typing", "request_id": None, "data": None}
 
     def test_all_event_types_serialize_to_string_value(self):
+        """Тест: любой тип события превращается в строку-значение, формат кадра сохраняется"""
         for event_type in WebSocketEventType:
             frame = WebSocketEvent(type=event_type).to_dict()
 
@@ -82,6 +96,7 @@ class TestWebSocketEvent:
         json.dumps(frame)  # не падает
 
     def test_dict_with_uuid_in_data(self):
+        """Тест: UUID внутри словаря data превращается в строку"""
         group_id = uuid4()
 
         frame = WebSocketEvent(
@@ -92,6 +107,7 @@ class TestWebSocketEvent:
         json.dumps(frame)
 
     def test_list_of_models_in_data(self):
+        """Тест: список моделей в data сериализуется, Enum превращается в значение"""
         items = [
             Payload(id=1, created_at=datetime(2025, 1, 1), chat_type=ChatType.DIALOGS)
         ]
