@@ -10,10 +10,12 @@ class WebSocketEventType(PyEnum):
 
     # События чатов
     TYPING = "typing"  # Кто-то печатает
+    CHAT_MESSAGES_DELETED = "chat_messages_deleted"  # Все сообщения чата удалены
 
     # События сообщений
     MESSAGE_CREATED = "message_created"  # Новое сообщение
     MESSAGE_UPDATED = "message_updated"  # Сообщение изменено
+    MESSAGE_DELETED = "message_deleted"  # Сообщение удалено
     SYSTEM_MESSAGE_CREATED = "system_message_created"  # Новое системное сообщение
 
     # События групп (рассылаются участникам)

@@ -110,3 +110,23 @@ class ReplyMessageCannotReferToItself(BaseAppException):
             message="Ответное сообщение не может ссылаться само на себя",
             status_code=status.HTTP_400_BAD_REQUEST,
         )
+
+
+class MessageDeleteTimeExpiredError(BaseAppException):
+    """Время удаления сообщения истекло"""
+
+    def __init__(self):
+        super().__init__(
+            message="Время удаления сообщения истекло",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+
+class UserCannotDeleteMessageError(BaseAppException):
+    """Удалять сообщение может только отправитель"""
+
+    def __init__(self):
+        super().__init__(
+            message="Удалять сообщение может только отправитель",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )

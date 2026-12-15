@@ -4,6 +4,7 @@ __all__ = (
     "PongEventData",
     # чаты
     "TypingEventData",
+    "ChatMessagesDeletedEventData",
     # группы
     "GroupCreatedEventData",
     "GroupUpdatedEventData",
@@ -18,11 +19,12 @@ __all__ = (
     "SystemMessageCreatedEventData",
     "MessageCreatedEventData",
     "MessageUpdatedEventData",
+    "MessageDeletedEventData",
 )
 
 
 from .common import ErrorEventData, PongEventData
-from .chats import TypingEventData
+from .chats import TypingEventData, ChatMessagesDeletedEventData
 from .groups import (
     GroupCreatedEventData,
     GroupUpdatedEventData,
@@ -37,5 +39,6 @@ from .groups import (
 from .messages import (
     MessageCreatedEventData,
     MessageUpdatedEventData,
+    MessageDeletedEventData,
     SystemMessageCreatedEventData,
 )

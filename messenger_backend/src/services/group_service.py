@@ -333,7 +333,7 @@ class GroupService:
             raise UserIsNotGroupCreatorError()
 
         # Удаляем все сообщения и файлы
-        deleted_msgs = await ChatService.delete_all_messages_in_chat(
+        deleted_msgs = await ChatService.purge_chat_messages(
             chat_id=group_id,
             chat_type=ChatType.GROUP,
             session=session,

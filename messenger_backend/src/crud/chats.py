@@ -24,8 +24,7 @@ class ChatCRUD:
             select(Messages)
             .where(
                 Messages.dialog_id == dialog_id,
-                Messages.group_id == group_id,
-                Messages.is_deleted == False,
+                Messages.group_id == group_id
             )
             .options(
                 joinedload(Messages.sender),
@@ -38,6 +37,24 @@ class ChatCRUD:
         )
         messages = await session.scalars(stmt)
         return list(messages.all())
+
+    @staticmethod
+    async def get_last_message_by_chat(
+        session: AsyncSession,
+        dialog_id: UUID | None = None,
+        group_id: UUID | None = None,
+    ) -> Messages | None:
+        """Получение последнего (самого нового) сообщения чата"""
+        stmt = (
+            select(Messages)
+            .where(
+                Messages.dialog_id == dialog_id,
+                Messages.group_id == group_id,
+            )
+            .order_by(desc(Messages.created_at))
+            .limit(1)
+        )
+        return await session.scalar(stmt)
 
     @staticmethod
     async def unread_count_message_by_chat(
@@ -53,8 +70,7 @@ class ChatCRUD:
             .where(
                 Messages.dialog_id == dialog_id,
                 Messages.group_id == group_id,
-                Messages.sender_id != user_id,
-                Messages.is_deleted == False,
+                Messages.sender_id != user_id
             )
             .join(MessageStatuses, MessageStatuses.message_id == Messages.id)
             .where(MessageStatuses.user_id == user_id, MessageStatuses.is_read == False)

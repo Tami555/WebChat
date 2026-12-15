@@ -1,4 +1,4 @@
-from src.schemas import MessageCreateRequest, MessageUpdateRequest
+from src.schemas import MessageCreateRequest, MessageUpdateRequest, MessageIdRequest
 
 
 class MessageCreateCommandData(MessageCreateRequest):
@@ -7,3 +7,7 @@ class MessageCreateCommandData(MessageCreateRequest):
 
 class MessageUpdateCommandData(MessageUpdateRequest):
     """Команда изменения сообщения"""
+
+
+class MessageDeleteCommandData(MessageIdRequest):
+    """Команда удаления сообщения"""

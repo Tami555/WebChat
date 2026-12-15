@@ -1,4 +1,9 @@
-from src.schemas import MessageResponse, MessageUpdateResponse, SystemMessageResponse
+from src.schemas import (
+    MessageResponse,
+    MessageUpdateResponse,
+    SystemMessageResponse,
+    DeleteMessageResponse,
+)
 
 
 class MessageCreatedEventData(MessageResponse):
@@ -7,6 +12,10 @@ class MessageCreatedEventData(MessageResponse):
 
 class MessageUpdatedEventData(MessageUpdateResponse):
     """Событие изменения сообщения"""
+
+
+class MessageDeletedEventData(DeleteMessageResponse):
+    """Событие удаления сообщения"""
 
 
 class SystemMessageCreatedEventData(SystemMessageResponse):

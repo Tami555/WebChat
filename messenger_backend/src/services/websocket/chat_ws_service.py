@@ -6,6 +6,9 @@ from src.schemas import (
     JoinChatCommandData,
     TypingCommandData,
     TypingEventData,
+    DeleteChatMessagesCommandData,
+    DeleteChatMessagesResponse,
+    ChatMessagesDeletedEventData,
     WebSocketEvent,
 )
 from src.schemas.enums import WebSocketEventType as E
@@ -61,3 +64,28 @@ class ChatWsService:
             session,
             sender_username=user.username,
         )
+
+    @staticmethod
+    async def delete_chat_messages(
+        user: Users,
+        data: DeleteChatMessagesCommandData,
+        session: AsyncSession,
+    ) -> DeleteChatMessagesResponse:
+        """Удалить все сообщения чата, сообщить об этом остальным участникам"""
+        response = await ChatService.delete_chat_messages(
+            user, data.chat_id, data.chat_type, session
+        )
+        event = WebSocketEvent(
+            type=E.CHAT_MESSAGES_DELETED,
+            data=ChatMessagesDeletedEventData(
+                **response.model_dump(), deleted_by=user.username
+            ),
+        )
+        await Broadcaster.to_chat(
+            data.chat_id,
+            data.chat_type,
+            event,
+            session,
+            sender_username=user.username,
+        )
+        return response

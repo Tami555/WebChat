@@ -1,3 +1,4 @@
+from uuid import UUID
 from fastapi import APIRouter, Depends, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,6 +10,7 @@ from src.schemas import (
     MessageResponse,
     MessageUpdateRequest,
     MessageUpdateResponse,
+    DeleteMessageResponse,
 )
 from src.services import MessageService
 
@@ -53,3 +55,13 @@ async def update_message(
         user=user,
         session=session,
     )
+
+
+@router.delete("/{message_id}/dev", response_model=DeleteMessageResponse)
+async def delete_message(
+    message_id: UUID,
+    user: Users = Depends(dependencies.get_current_user),
+    session: AsyncSession = Depends(database_helper.create_scoped_session),
+) -> DeleteMessageResponse:
+    """Удаление сообщения (для разработчиков)"""
+    return await MessageService.delete_message(user, message_id, session)

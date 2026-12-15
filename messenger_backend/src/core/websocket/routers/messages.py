@@ -2,7 +2,11 @@ import datetime
 
 from src.core.websocket.context import WsContext
 from src.core.websocket.router import WsRouter
-from src.schemas import MessageCreateCommandData, MessageUpdateCommandData
+from src.schemas import (
+    MessageCreateCommandData,
+    MessageUpdateCommandData,
+    MessageDeleteCommandData,
+)
 from src.schemas.enums import WebSocketCommandType
 from src.services.websocket import MessageWsService
 
@@ -20,3 +24,9 @@ async def create_message(ctx: WsContext, data: MessageCreateCommandData):
 async def update_message(ctx: WsContext, data: MessageUpdateCommandData):
     """Редактирование сообщения"""
     return await MessageWsService.update_message(ctx.user, data, ctx.session)
+
+
+@router.on(WebSocketCommandType.MESSAGE_DELETE, MessageDeleteCommandData)
+async def delete_message(ctx: WsContext, data: MessageDeleteCommandData):
+    """Удаление сообщения"""
+    return await MessageWsService.delete_message(ctx.user, data, ctx.session)

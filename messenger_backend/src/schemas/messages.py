@@ -9,6 +9,12 @@ from .users import ShortUserResponse
 from .sticker import ShortStickerResponse, StickerResponse
 
 
+class MessageIdRequest(BaseModel):
+    """Схема запроса сообщения по id"""
+
+    message_id: UUID
+
+
 class ShortMessageResponse(BaseModel):
     """Схема сообщения (не полная)"""
 
@@ -118,6 +124,14 @@ class MessageUpdateResponse(BaseModel):
     id: UUID
     chat_id: UUID
     changes: dict[str, Any]  # только изменившиеся поля
+
+
+class DeleteMessageResponse(MessageIdRequest):
+    """Ответ на удаление сообщения"""
+
+    chat_id: UUID
+    chat_type: ChatType
+    deleted_at: datetime.datetime
 
 
 class SystemMessageResponse(BaseModel):

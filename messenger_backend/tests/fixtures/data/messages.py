@@ -18,7 +18,6 @@ class MessagesDataFactory:
             "type": type,
             "content": content,
             "created_at": datetime.now(),
-            "is_deleted": False,
             "is_edited": False,
         }
 

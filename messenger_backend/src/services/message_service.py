@@ -17,6 +17,7 @@ from src.schemas import (
     MessageCreateRequest,
     MessageUpdateRequest,
     MessageUpdateResponse,
+    DeleteMessageResponse,
     UploadMessageFileRequest,
     DownloadMessageFileRequest,
     DownloadMessageFileResponse,
@@ -31,6 +32,8 @@ from src.exceptions import (
     MessageNotFoundError,
     FutureTimestampMessageError,
     MessageChangeTimeExpiredError,
+    MessageDeleteTimeExpiredError,
+    UserCannotDeleteMessageError,
     UserIsNotMessageSenderError,
     MessageBecomeEmptyError,
     SystemMessagesNotChangedError,
@@ -346,6 +349,53 @@ class MessageService:
             id=message.id,
             chat_id=message.dialog_id or message.group_id,
             changes=changes,
+        )
+
+    @staticmethod
+    async def delete_message(
+        user: Users,
+        message_id: UUID,
+        session: AsyncSession,
+    ) -> DeleteMessageResponse:
+        """Удаление сообщения (только отправитель и только в течение deletion_time)"""
+        message = await MessageService.get_message_by_id(message_id, session)
+
+        # Проверка прав на удаление
+        if message.sender_id != user.id:
+            raise UserCannotDeleteMessageError()
+        # Проверка времени удаления
+        if (
+            datetime.datetime.now() - message.created_at
+            > get_settings().message.deletion_time
+        ):
+            raise MessageDeleteTimeExpiredError()
+
+        chat_id = message.dialog_id or message.group_id
+        chat_type = ChatType.GROUP if message.dialog_id is None else ChatType.DIALOGS
+        file_url = message.file_url
+
+        await MessageCRUD.delete_message(message.id, session)
+        # Файл удаляем после удаления записи
+        if file_url:
+            deleted = await MessageFileService.delete(file_url)
+            if not deleted:
+                logger.warning("Файл удаленного сообщения не найден: %s", file_url)
+
+        # Если удалили последнее сообщение, последним становится предыдущее
+        last_message = await ChatService.get_chat_last_message(chat_id, chat_type, session)
+        if last_message is not None and message_id != last_message.id:
+            await ChatService.update_chat_last_message(
+                chat_id=chat_id,
+                chat_type=chat_type,
+                last_message=last_message,
+                session=session,
+            )
+
+        return DeleteMessageResponse(
+            message_id=message_id,
+            chat_id=chat_id,
+            chat_type=chat_type,
+            deleted_at=datetime.datetime.now(),
         )
 
     @staticmethod

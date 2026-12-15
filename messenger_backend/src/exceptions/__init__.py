@@ -38,6 +38,8 @@ __all__ = (
     "FutureTimestampMessageError",
     "MessageChangeTimeExpiredError",
     "UserIsNotMessageSenderError",
+    "MessageDeleteTimeExpiredError",
+    "UserCannotDeleteMessageError",
     "MessageBecomeEmptyError",
     "SystemMessagesNotChangedError",
     "InvalidMessageUpdateError",
@@ -105,6 +107,8 @@ from .errors.messages import (
     EmptyChangeMessageError,
     ReplyMessageCannotReferToItself,
     ContradictoryMessageUpdateError,
+    MessageDeleteTimeExpiredError,
+    UserCannotDeleteMessageError,
 )
 from .errors.chats import UnsupportedChatTypeError
 from .errors.stickers import StickerNotFoundError

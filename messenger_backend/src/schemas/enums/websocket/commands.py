@@ -11,10 +11,12 @@ class WebSocketCommandType(PyEnum):
     JOIN_CHAT = "join_chat"  # Вход в чат
     LEAVE_CHAT = "leave_chat"  # Выход из чата
     TYPING = "typing"  # Статус печатания сообщения в чате
+    CHAT_MESSAGES_DELETE = "chat_messages_delete"  # Удалить все сообщения чата
 
     # Сообщения
     MESSAGE_CREATE = "message_create"  # Создать сообщение
     MESSAGE_UPDATE = "message_update"  # Изменить сообщение
+    MESSAGE_DELETE = "message_delete"  # Удалить сообщение
 
     # Группы
     GROUP_CREATE = "group_create"  # Создать группу

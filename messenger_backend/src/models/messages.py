@@ -42,7 +42,6 @@ class Messages(UUIDPrimaryKey, Base):
     created_at: Mapped[datetime.datetime] = mapped_column(
         default=datetime.datetime.now, server_default=func.now(), index=True
     )
-    is_deleted: Mapped[bool] = mapped_column(default=False, index=True)
     is_edited: Mapped[bool] = mapped_column(default=False)
     edited_at: Mapped[datetime.datetime] = mapped_column(nullable=True)
 

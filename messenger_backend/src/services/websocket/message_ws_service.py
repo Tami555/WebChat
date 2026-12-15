@@ -17,14 +17,17 @@ from src.schemas import (
     # ответы
     MessageUpdateResponse,
     MessageResponse,
+    DeleteMessageResponse,
     # события
     MessageCreatedEventData,
     MessageUpdatedEventData,
+    MessageDeletedEventData,
     SystemMessageCreatedEventData,
     WebSocketEvent,
     # команды
     MessageCreateCommandData,
     MessageUpdateCommandData,
+    MessageDeleteCommandData,
 )
 from src.schemas.enums import WebSocketEventType as E
 from src.services import MessageService, UserService
@@ -135,6 +138,27 @@ class MessageWsService:
             sender_username=user.username,
         )
         return message_response
+
+    @staticmethod
+    async def delete_message(
+        user: Users,
+        data: MessageDeleteCommandData,
+        session: AsyncSession,
+    ) -> DeleteMessageResponse:
+        """Удалить сообщение, сообщить об этом остальным участникам чата"""
+        response = await MessageService.delete_message(user, data.message_id, session)
+        event = WebSocketEvent(
+            type=E.MESSAGE_DELETED,
+            data=MessageDeletedEventData(**response.model_dump()),
+        )
+        await Broadcaster.to_chat(
+            response.chat_id,
+            response.chat_type,
+            event,
+            session,
+            sender_username=user.username,
+        )
+        return response
 
     @staticmethod
     async def create_system_message(

@@ -45,6 +45,7 @@ class MessageConfig(BaseModel):
     """Конфигурация сообщений"""
 
     editing_time: datetime.timedelta = datetime.timedelta(days=3)
+    deletion_time: datetime.timedelta = datetime.timedelta(days=3)
 
 
 class DatabaseConfig(BaseModel):

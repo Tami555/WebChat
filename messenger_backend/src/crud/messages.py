@@ -2,7 +2,7 @@ import datetime
 from uuid import UUID
 from typing import Iterable
 
-from sqlalchemy import select
+from sqlalchemy import select, delete
 from sqlalchemy.orm import joinedload
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,6 +51,14 @@ class MessageCRUD:
         """Обновление сообщения"""
         await session.commit()
         return message
+
+    @staticmethod
+    async def delete_message(message_id: UUID, session: AsyncSession) -> None:
+        """Удаление сообщения (статусы чтения удаляются каскадом, у ответов на него
+        и у последнего сообщения чата ссылка обнуляется)"""
+        stmt = delete(Messages).where(Messages.id == message_id)
+        await session.execute(stmt)
+        await session.commit()
 
     @staticmethod
     async def create_message_statuses(

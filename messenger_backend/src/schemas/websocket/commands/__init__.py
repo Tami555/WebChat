@@ -12,9 +12,11 @@ __all__ = (
     # чаты
     "JoinChatCommandData",
     "TypingCommandData",
+    "DeleteChatMessagesCommandData",
     # сообщения
     "MessageCreateCommandData",
     "MessageUpdateCommandData",
+    "MessageDeleteCommandData",
 )
 
 
@@ -30,5 +32,9 @@ from .groups import (
     LeaveGroupCommandData,
 )
 
-from .chats import JoinChatCommandData, TypingCommandData
-from .messages import MessageCreateCommandData, MessageUpdateCommandData
+from .chats import JoinChatCommandData, TypingCommandData, DeleteChatMessagesCommandData
+from .messages import (
+    MessageCreateCommandData,
+    MessageUpdateCommandData,
+    MessageDeleteCommandData,
+)

@@ -9,6 +9,7 @@ __all__ = (
     "PongEventData",
     # чаты
     "TypingEventData",
+    "ChatMessagesDeletedEventData",
     # группы
     "GroupCreatedEventData",
     "GroupUpdatedEventData",
@@ -23,10 +24,12 @@ __all__ = (
     "SystemMessageCreatedEventData",
     "MessageCreatedEventData",
     "MessageUpdatedEventData",
+    "MessageDeletedEventData",
     # Команды
     # чаты
     "JoinChatCommandData",
     "TypingCommandData",
+    "DeleteChatMessagesCommandData",
     # группы
     "CreateGroupCommandData",
     "UpdateGroupCommandData",
@@ -40,6 +43,7 @@ __all__ = (
     # сообщения
     "MessageCreateCommandData",
     "MessageUpdateCommandData",
+    "MessageDeleteCommandData",
 )
 
 from .frames import WebSocketEvent, WebSocketCommand
@@ -47,6 +51,7 @@ from .events import (
     ErrorEventData,
     PongEventData,
     TypingEventData,
+    ChatMessagesDeletedEventData,
     GroupCreatedEventData,
     GroupUpdatedEventData,
     GroupDeletedEventData,
@@ -59,6 +64,7 @@ from .events import (
     SystemMessageCreatedEventData,
     MessageCreatedEventData,
     MessageUpdatedEventData,
+    MessageDeletedEventData,
 )
 from .commands import (
     CreateGroupCommandData,
@@ -72,6 +78,8 @@ from .commands import (
     LeaveGroupCommandData,
     JoinChatCommandData,
     TypingCommandData,
+    DeleteChatMessagesCommandData,
     MessageCreateCommandData,
     MessageUpdateCommandData,
+    MessageDeleteCommandData,
 )

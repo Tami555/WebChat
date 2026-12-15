@@ -5,6 +5,10 @@ class JoinChatCommandData(ChatRequest):
     """Команда входа в чат"""
 
 
+class DeleteChatMessagesCommandData(ChatRequest):
+    """Команда удаления всех сообщений чата"""
+
+
 class TypingCommandData(ChatRequest):
     """Команда установки статуса печатания в чате"""
 

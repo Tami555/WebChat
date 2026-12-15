@@ -21,6 +21,8 @@ __all__ = (
     "MessageCreateRequest",
     "MessageUpdateRequest",
     "MessageUpdateResponse",
+    "MessageIdRequest",
+    "DeleteMessageResponse",
     "SystemMessageResponse",
     "SystemMessageCreateRequest",
     # файлы
@@ -35,6 +37,7 @@ __all__ = (
     "AllChatsResponse",
     "MediaResponse",
     "ChatRequest",
+    "DeleteChatMessagesResponse",
     # группы
     "ShortGroupResponse",
     "GroupResponse",
@@ -77,12 +80,15 @@ __all__ = (
     "LeaveGroupCommandData",
     "MessageCreateCommandData",
     "MessageUpdateCommandData",
+    "MessageDeleteCommandData",
     "TypingCommandData",
     "JoinChatCommandData",
+    "DeleteChatMessagesCommandData",
     # события
     "ErrorEventData",
     "PongEventData",
     "TypingEventData",
+    "ChatMessagesDeletedEventData",
     "GroupCreatedEventData",
     "GroupUpdatedEventData",
     "GroupDeletedEventData",
@@ -95,6 +101,7 @@ __all__ = (
     "SystemMessageCreatedEventData",
     "MessageCreatedEventData",
     "MessageUpdatedEventData",
+    "MessageDeletedEventData",
 )
 
 
@@ -122,6 +129,8 @@ from .messages import (
     MessageCreateRequest,
     MessageUpdateRequest,
     MessageUpdateResponse,
+    MessageIdRequest,
+    DeleteMessageResponse,
     SystemMessageResponse,
     SystemMessageCreateRequest,
 )
@@ -133,7 +142,13 @@ from .files import (
     FileURLResponse,
     AvatarURLResponse
 )
-from .chats import ChatResponse, AllChatsResponse, MediaResponse, ChatRequest
+from .chats import (
+    ChatResponse,
+    AllChatsResponse,
+    MediaResponse,
+    ChatRequest,
+    DeleteChatMessagesResponse,
+)
 from .groups import (
     ShortGroupResponse,
     CreateGroupWithMembersRequest,
@@ -178,6 +193,8 @@ from .websocket import (
     SystemMessageCreatedEventData,
     MessageCreatedEventData,
     MessageUpdatedEventData,
+    MessageDeletedEventData,
+    ChatMessagesDeletedEventData,
     CreateGroupCommandData,
     UpdateGroupCommandData,
     DeleteGroupCommandData,
@@ -189,6 +206,8 @@ from .websocket import (
     LeaveGroupCommandData,
     TypingCommandData,
     JoinChatCommandData,
+    DeleteChatMessagesCommandData,
     MessageCreateCommandData,
     MessageUpdateCommandData,
+    MessageDeleteCommandData,
 )

@@ -22,6 +22,12 @@ class ChatResponse(BaseModel):
     unread_count_message: int
 
 
+class DeleteChatMessagesResponse(ChatRequest):
+    """Схема ответа на удаление всех сообщений чата"""
+
+    deleted_messages: int  # количество удаленных сообщений
+
+
 class AllChatsResponse(BaseModel):
     """Схема чатов всех типов"""
 

@@ -10,6 +10,7 @@ from src.schemas import (
     AllChatsResponse,
     MessageResponse,
     MediaResponse,
+    DeleteChatMessagesResponse,
 )
 from src.services import ChatService
 from src.schemas.enums import ChatType, AvailableMediaType
@@ -68,3 +69,14 @@ async def get_chat_media(
         limit=limit,
         session=session,
     )
+
+
+@router.delete("/{chat_id}/messages/dev", response_model=DeleteChatMessagesResponse)
+async def delete_chat_messages(
+    chat_id: UUID,
+    chat_type: Annotated[ChatType, Query],
+    user: Users = Depends(dependencies.get_current_user),
+    session: AsyncSession = Depends(database_helper.create_scoped_session),
+) -> DeleteChatMessagesResponse:
+    """Удалить все сообщения чата (для разработчиков)"""
+    return await ChatService.delete_chat_messages(user, chat_id, chat_type, session)

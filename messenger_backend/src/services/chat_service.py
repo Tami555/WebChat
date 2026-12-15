@@ -4,7 +4,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.crud import ChatCRUD
 from src.models import Messages, Users
-from src.schemas import MessageResponse, MediaResponse, AllChatsResponse
+from src.schemas import (
+    MessageResponse,
+    MediaResponse,
+    AllChatsResponse,
+    DeleteChatMessagesResponse,
+)
 from src.schemas.enums import AvailableMediaType, ChatType
 from src.services.dialog_service import DialogService
 from src.services.files import MessageFileService
@@ -72,12 +77,26 @@ class ChatService:
             raise ValueError(f"Неподдерживаемый тип чата: {chat_type}")
 
     @staticmethod
-    async def delete_all_messages_in_chat(
+    async def get_chat_last_message(
+        chat_id: UUID,
+        chat_type: ChatType,
+        session: AsyncSession,
+    ) -> Messages | None:
+        """Получить последнее сообщение в чате"""
+        last_message = await ChatCRUD.get_last_message_by_chat(
+            session=session,
+            group_id=chat_id if chat_type is ChatType.GROUP else None,
+            dialog_id=chat_id if chat_type is ChatType.DIALOGS else None,
+        )
+        return last_message
+    
+    @staticmethod
+    async def purge_chat_messages(
         chat_id: UUID,
         chat_type: ChatType,
         session: AsyncSession,
     ) -> int:
-        """Удалить все сообщения и файлы из чата."""
+        """Удалить все сообщения и файлы из чата"""
         deleted_count = await ChatCRUD.delete_messages_by_chat(
             session=session,
             group_id=chat_id if chat_type is ChatType.GROUP else None,
@@ -85,6 +104,37 @@ class ChatService:
         )
         await MessageFileService.delete_chat_files(chat_id)
         return deleted_count
+
+    @staticmethod
+    async def delete_chat_messages(
+        user: Users,
+        chat_id: UUID,
+        chat_type: ChatType,
+        session: AsyncSession,
+    ) -> DeleteChatMessagesResponse:
+        """
+        Очистить чат: удалить все сообщения и файлы, НЕ удаляя сам чат.
+        В группе - только админ, в диалоге - любой из двух собеседников
+        """
+        if chat_type is ChatType.GROUP:
+            group = await GroupService.get_group_by_id(chat_id, session)
+            await GroupService.check_user_is_admin(user.id, group, session)
+            
+        elif chat_type is ChatType.DIALOGS:
+            await DialogService.check_user_is_dialog_interlocutor(
+                user_id=user.id, dialog_id=chat_id, session=session
+            )
+        else:
+            raise UnsupportedChatTypeError(chat_type=chat_type)
+
+        deleted_messages = await ChatService.purge_chat_messages(
+            chat_id=chat_id, chat_type=chat_type, session=session
+        )
+        return DeleteChatMessagesResponse(
+            chat_id=chat_id,
+            chat_type=chat_type,
+            deleted_messages=deleted_messages,
+        )
 
     @staticmethod
     async def get_all_chats(user: Users, session: AsyncSession) -> AllChatsResponse:
