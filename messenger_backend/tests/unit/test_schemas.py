@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import uuid4
 import pytest
 from pydantic import ValidationError
@@ -14,6 +15,13 @@ from src.schemas import (
     DeleteGroupCommandData,
     TypingCommandData,
     JoinChatCommandData,
+    MessageIdRequest,
+    MessageDeleteCommandData,
+    DeleteChatMessagesCommandData,
+    DeleteMessageResponse,
+    DeleteChatMessagesResponse,
+    MessageDeletedEventData,
+    ChatMessagesDeletedEventData,
 )
 from src.schemas.enums import ChatType, GroupMemberRole
 
@@ -199,3 +207,93 @@ class TestWebSocketCommandData:
         """Тест: неизвестный тип чата в команде join_chat -> ошибка валидации"""
         with pytest.raises(ValidationError):
             JoinChatCommandData(chat_id=uuid4(), chat_type="channel")
+
+
+class TestDeleteSchemas:
+    """Тесты схем удаления сообщения и очистки чата"""
+
+    def test_message_id_request(self):
+        """Тест: MessageIdRequest принимает UUID и отклоняет остальное"""
+        message_id = uuid4()
+
+        assert MessageIdRequest(message_id=message_id).message_id == message_id
+        with pytest.raises(ValidationError):
+            MessageIdRequest(message_id="123")
+        with pytest.raises(ValidationError):
+            MessageIdRequest()
+
+    def test_message_delete_command_is_message_id_request(self):
+        """Тест: команда message_delete - это MessageIdRequest (одно поле message_id)"""
+        message_id = uuid4()
+
+        command = MessageDeleteCommandData(message_id=message_id)
+
+        assert isinstance(command, MessageIdRequest)
+        assert command.model_dump() == {"message_id": message_id}
+
+    def test_delete_chat_messages_command(self):
+        """Тест: команда очистки чата принимает chat_id и chat_type"""
+        chat_id = uuid4()
+
+        command = DeleteChatMessagesCommandData(chat_id=chat_id, chat_type="group")
+
+        assert command.chat_id == chat_id
+        assert command.chat_type == ChatType.GROUP
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            {"chat_type": "group"},
+            {"chat_id": uuid4()},
+            {"chat_id": "123", "chat_type": "group"},
+            {"chat_id": uuid4(), "chat_type": "channel"},
+        ],
+    )
+    def test_delete_chat_messages_command_invalid(self, data):
+        """Тест: без chat_id/chat_type, с невалидным UUID или типом чата -> ошибка валидации"""
+        with pytest.raises(ValidationError):
+            DeleteChatMessagesCommandData(**data)
+
+    def test_delete_message_response(self):
+        """Тест: ответ на удаление сообщения содержит id, чат, тип чата и время удаления"""
+        message_id, chat_id = uuid4(), uuid4()
+
+        response = DeleteMessageResponse(
+            message_id=message_id,
+            chat_id=chat_id,
+            chat_type="dialog",
+            deleted_at=datetime(2025, 1, 2, 3, 4, 5),
+        )
+
+        assert response.chat_type == ChatType.DIALOGS
+        assert set(response.model_dump()) == {
+            "message_id",
+            "chat_id",
+            "chat_type",
+            "deleted_at",
+        }
+
+    def test_delete_chat_messages_response_counter_is_required(self):
+        """Тест: ответ на очистку чата обязательно содержит deleted_messages"""
+        with pytest.raises(ValidationError):
+            DeleteChatMessagesResponse(chat_id=uuid4(), chat_type="group")
+
+    def test_event_data_extends_response(self):
+        """Тест: данные событий - это ответы + (для очистки чата) username удалившего"""
+        message_event = MessageDeletedEventData(
+            message_id=uuid4(),
+            chat_id=uuid4(),
+            chat_type="group",
+            deleted_at=datetime.now(),
+        )
+        chat_event = ChatMessagesDeletedEventData(
+            chat_id=uuid4(), chat_type="group", deleted_messages=3, deleted_by="tanya"
+        )
+
+        assert isinstance(message_event, DeleteMessageResponse)
+        assert isinstance(chat_event, DeleteChatMessagesResponse)
+        assert chat_event.deleted_by == "tanya"
+        with pytest.raises(ValidationError):
+            ChatMessagesDeletedEventData(
+                chat_id=uuid4(), chat_type="group", deleted_messages=3
+            )

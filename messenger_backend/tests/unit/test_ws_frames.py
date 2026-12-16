@@ -115,3 +115,58 @@ class TestWebSocketEvent:
         frame = WebSocketEvent(type=WebSocketEventType.ACK, data=items).to_dict()
 
         assert frame["data"][0]["chat_type"] == "dialog"
+
+
+class TestDeleteEventFrames:
+    """Тесты кадров событий удаления"""
+
+    def test_message_deleted_frame(self):
+        """Тест: кадр message_deleted сериализуется (UUID, datetime, Enum -> строки)"""
+        from src.schemas import MessageDeletedEventData
+
+        message_id, chat_id = uuid4(), uuid4()
+        data = MessageDeletedEventData(
+            message_id=message_id,
+            chat_id=chat_id,
+            chat_type=ChatType.DIALOGS,
+            deleted_at=datetime(2025, 1, 2, 3, 4, 5),
+        )
+
+        frame = WebSocketEvent(type=WebSocketEventType.MESSAGE_DELETED, data=data).to_dict()
+
+        assert frame == {
+            "type": "message_deleted",
+            "request_id": None,
+            "data": {
+                "message_id": str(message_id),
+                "chat_id": str(chat_id),
+                "chat_type": "dialog",
+                "deleted_at": "2025-01-02T03:04:05",
+            },
+        }
+        json.dumps(frame)
+
+    def test_chat_messages_deleted_frame(self):
+        """Тест: кадр chat_messages_deleted содержит счётчик и username удалившего"""
+        from src.schemas import ChatMessagesDeletedEventData
+
+        chat_id = uuid4()
+        data = ChatMessagesDeletedEventData(
+            chat_id=chat_id,
+            chat_type=ChatType.GROUP,
+            deleted_messages=5,
+            deleted_by="tanya",
+        )
+
+        frame = WebSocketEvent(
+            type=WebSocketEventType.CHAT_MESSAGES_DELETED, data=data
+        ).to_dict()
+
+        assert frame["type"] == "chat_messages_deleted"
+        assert frame["data"] == {
+            "chat_id": str(chat_id),
+            "chat_type": "group",
+            "deleted_messages": 5,
+            "deleted_by": "tanya",
+        }
+        json.dumps(frame)

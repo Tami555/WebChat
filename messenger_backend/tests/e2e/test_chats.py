@@ -1,8 +1,17 @@
 import pytest
 from uuid import UUID, uuid4
 
-from tests.helpers.assertions import HttpAssertions, MessageDatabaseAssertions
+from src.schemas import DeleteChatMessagesResponse, MessageResponse
+from tests.helpers.assertions import (
+    HttpAssertions,
+    MessageDatabaseAssertions,
+    DialogDatabaseAssertions,
+    GroupDatabaseAssertions,
+    FilesAssertions,
+)
 from tests.helpers import url_builder
+from tests.helpers.factories import FileFactory
+from tests.fixtures.messages import create_message
 from tests.fixtures.data import UserDataFactory
 from src.schemas.enums import ChatType, MessageType
 
@@ -20,6 +29,10 @@ class TestChats:
     @staticmethod
     def get_media_url(chat_id: UUID):
         return url_builder.chats(str(chat_id), "media")
+
+    @staticmethod
+    def delete_messages_url(chat_id: UUID):
+        return url_builder.chats(str(chat_id), "messages", "dev")
 
     class TestGetChats:
         """Тесты получения списка чатов"""
@@ -894,4 +907,390 @@ class TestChats:
                 HttpAssertions.assert_unauthorized_error(
                     response=response,
                     expected_message="Вы не авторизованы! Войдите пожалуйста в аккаунт",
+                )
+
+    class TestDeleteChatMessages:
+        """Тесты удаления всех сообщений чата (эндпоинт для разработчиков)"""
+
+        class TestGroup:
+            """Очистка группы (только админ)"""
+
+            @pytest.mark.asyncio
+            async def test_admin_clears_group(
+                self,
+                auth_client_user_1,
+                created_multiple_messages_in_group_1_2_3,
+                created_group_user1_user2_user3,
+                test_db,
+            ):
+                """Тест: админ удаляет все сообщения группы, сама группа остаётся"""
+                group_id = created_group_user1_user2_user3.id
+
+                response = await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(group_id),
+                    params={"chat_type": ChatType.GROUP},
+                )
+
+                result = HttpAssertions.assert_success_response(
+                    response, DeleteChatMessagesResponse
+                )
+                assert result.chat_id == group_id
+                assert result.chat_type == ChatType.GROUP
+                assert result.deleted_messages == 3
+                async for session in test_db.create_session():
+                    await MessageDatabaseAssertions.assert_messages_count(
+                        session, 0, group_id=group_id
+                    )
+                    await GroupDatabaseAssertions.assert_group_exists(
+                        session, group_id, "Test Group", created_group_user1_user2_user3.created_by
+                    )
+                    await GroupDatabaseAssertions.assert_no_last_message(session, group_id)
+
+            @pytest.mark.asyncio
+            async def test_non_creator_admin_can_clear_group(
+                self,
+                auth_client_user_2,
+                created_user_1,
+                group_with_roles,
+                test_db,
+            ):
+                """Тест: назначенный админ (не создатель) тоже может очистить группу"""
+                await create_message(test_db, created_user_1, group=group_with_roles)
+
+                response = await auth_client_user_2.delete(
+                    TestChats.delete_messages_url(group_with_roles.id),
+                    params={"chat_type": ChatType.GROUP},
+                )
+
+                result = HttpAssertions.assert_success_response(
+                    response, DeleteChatMessagesResponse
+                )
+                assert result.deleted_messages == 1
+
+            @pytest.mark.asyncio
+            async def test_member_cannot_clear_group(
+                self,
+                auth_client_user_2,
+                created_multiple_messages_in_group_1_2_3,
+                created_group_user1_user2_user3,
+                test_db,
+            ):
+                """Тест: обычный участник не может очистить группу -> 403, сообщения остаются"""
+                group_id = created_group_user1_user2_user3.id
+
+                response = await auth_client_user_2.delete(
+                    TestChats.delete_messages_url(group_id),
+                    params={"chat_type": ChatType.GROUP},
+                )
+
+                HttpAssertions.assert_error_response(
+                    response, "Только администратор группы может выполнять это действие", 403
+                )
+                async for session in test_db.create_session():
+                    await MessageDatabaseAssertions.assert_messages_count(
+                        session, 3, group_id=group_id
+                    )
+
+            @pytest.mark.asyncio
+            async def test_not_a_member_cannot_clear_group(
+                self, auth_client_user_2, created_group_user1_user3
+            ):
+                """Тест: не участник группы не может её очистить -> 403"""
+                response = await auth_client_user_2.delete(
+                    TestChats.delete_messages_url(created_group_user1_user3.id),
+                    params={"chat_type": ChatType.GROUP},
+                )
+
+                HttpAssertions.assert_error_response(
+                    response, "Только администратор группы может выполнять это действие", 403
+                )
+
+            @pytest.mark.asyncio
+            async def test_group_not_found(self, auth_client_user_1):
+                """Тест: несуществующая группа -> 404"""
+                response = await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(uuid4()),
+                    params={"chat_type": ChatType.GROUP},
+                )
+
+                HttpAssertions.assert_not_found_error(response, "Группа не найдена")
+
+        class TestDialog:
+            """Очистка диалога (любой из двух собеседников)"""
+
+            @pytest.mark.asyncio
+            @pytest.mark.parametrize("first_is_sender", [True, False])
+            async def test_interlocutor_clears_dialog(
+                self,
+                first_is_sender,
+                auth_client_user_1,
+                auth_client_user_2,
+                created_multiple_messages_in_dialog_1_2,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: любой из собеседников удаляет все сообщения диалога, диалог остаётся"""
+                client = auth_client_user_1 if first_is_sender else auth_client_user_2
+                dialog_id = created_dialog_user1_user2.id
+
+                response = await client.delete(
+                    TestChats.delete_messages_url(dialog_id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                result = HttpAssertions.assert_success_response(
+                    response, DeleteChatMessagesResponse
+                )
+                assert result.chat_id == dialog_id
+                assert result.chat_type == ChatType.DIALOGS
+                assert result.deleted_messages == 3
+                async for session in test_db.create_session():
+                    await MessageDatabaseAssertions.assert_messages_count(
+                        session, 0, dialog_id=dialog_id
+                    )
+                    await DialogDatabaseAssertions.assert_no_last_message(session, dialog_id)
+
+            @pytest.mark.asyncio
+            async def test_not_an_interlocutor_cannot_clear_dialog(
+                self,
+                auth_client_user_3,
+                created_multiple_messages_in_dialog_1_2,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: посторонний не может очистить чужой диалог -> 403, сообщения остаются"""
+                response = await auth_client_user_3.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                HttpAssertions.assert_error_response(
+                    response, "Вы не являетесь участником данного диалога", 403
+                )
+                async for session in test_db.create_session():
+                    await MessageDatabaseAssertions.assert_messages_count(
+                        session, 3, dialog_id=created_dialog_user1_user2.id
+                    )
+
+            @pytest.mark.asyncio
+            async def test_dialog_not_found(self, auth_client_user_1):
+                """Тест: несуществующий диалог -> 404"""
+                response = await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(uuid4()),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                HttpAssertions.assert_not_found_error(response, "Диалог не найден")
+
+        class TestWhatIsDeleted:
+            """Что именно удаляется при очистке чата"""
+
+            @pytest.mark.asyncio
+            async def test_empty_chat(
+                self, auth_client_user_1, created_dialog_user1_user2
+            ):
+                """Тест: очистка пустого чата -> 200, удалено 0 сообщений"""
+                response = await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                result = HttpAssertions.assert_success_response(
+                    response, DeleteChatMessagesResponse
+                )
+                assert result.deleted_messages == 0
+
+            @pytest.mark.asyncio
+            async def test_statuses_are_deleted(
+                self,
+                auth_client_user_1,
+                created_multiple_messages_in_dialog_1_2,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: вместе с сообщениями удаляются статусы чтения"""
+                await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                async for session in test_db.create_session():
+                    for message in created_multiple_messages_in_dialog_1_2:
+                        await MessageDatabaseAssertions.assert_no_message_statuses(
+                            session, message.id
+                        )
+
+            @pytest.mark.asyncio
+            async def test_files_are_deleted(
+                self,
+                auth_client_user_1,
+                created_user_1,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: все файлы чата удаляются из хранилища"""
+                chat_id = created_dialog_user1_user2.id
+                for name in ("first", "second"):
+                    file_url = FileFactory.create_stored_file(
+                        f"user_files/chats/{chat_id}/file/uuid_{name}.txt"
+                    )
+                    await create_message(
+                        test_db,
+                        created_user_1,
+                        dialog=created_dialog_user1_user2,
+                        content=None,
+                        message_type=MessageType.FILE,
+                        file_url=file_url,
+                    )
+
+                response = await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(chat_id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                result = HttpAssertions.assert_success_response(
+                    response, DeleteChatMessagesResponse
+                )
+                assert result.deleted_messages == 2
+                FilesAssertions.assert_chat_files_dir_not_exists(chat_id)
+
+            @pytest.mark.asyncio
+            async def test_other_chats_are_not_affected(
+                self,
+                auth_client_user_1,
+                created_user_1,
+                created_dialog_user1_user2,
+                created_dialog_user1_user3,
+                test_db,
+            ):
+                """Тест: сообщения и файлы другого чата остаются нетронутыми"""
+                other_chat_id = created_dialog_user1_user3.id
+                other_file = FileFactory.create_stored_file(
+                    f"user_files/chats/{other_chat_id}/file/uuid_keep.txt"
+                )
+                await create_message(test_db, created_user_1, dialog=created_dialog_user1_user2)
+                other_message = await create_message(
+                    test_db,
+                    created_user_1,
+                    dialog=created_dialog_user1_user3,
+                    content=None,
+                    message_type=MessageType.FILE,
+                    file_url=other_file,
+                )
+
+                await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                async for session in test_db.create_session():
+                    await MessageDatabaseAssertions.assert_messages_count(
+                        session, 1, dialog_id=other_chat_id
+                    )
+                    await DialogDatabaseAssertions.assert_last_message(
+                        session, other_chat_id, other_message.id
+                    )
+                FilesAssertions.assert_file_exists_and_delete(other_file, other_chat_id)
+                
+            @pytest.mark.asyncio
+            async def test_chat_messages_are_empty_after_clearing(
+                self,
+                auth_client_user_1,
+                created_multiple_messages_in_dialog_1_2,
+                created_dialog_user1_user2,
+            ):
+                """Тест: после очистки история чата пуста"""
+                await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                response = await auth_client_user_1.get(
+                    TestChats.get_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                messages = HttpAssertions.assert_success_response(
+                    response, MessageResponse, is_list=True
+                )
+                assert messages == []
+
+            @pytest.mark.asyncio
+            async def test_chat_is_usable_after_clearing(
+                self,
+                auth_client_user_1,
+                created_multiple_messages_in_dialog_1_2,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: после очистки в чат можно снова писать, новое сообщение становится последним"""
+                from tests.fixtures.data import MessagesDataFactory
+
+                await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+                data = MessagesDataFactory.create_message_data(
+                    chat_type=ChatType.DIALOGS,
+                    chat_id=str(created_dialog_user1_user2.id),
+                )
+
+                response = await auth_client_user_1.post(
+                    url_builder.messages("create", "dev"), data=data
+                )
+
+                new_message = HttpAssertions.assert_success_response(
+                    response, MessageResponse
+                )
+                async for session in test_db.create_session():
+                    await DialogDatabaseAssertions.assert_last_message(
+                        session, created_dialog_user1_user2.id, new_message.id
+                    )
+
+        class TestErrors:
+            """Ошибки запроса"""
+
+            @pytest.mark.asyncio
+            async def test_chat_type_is_required(
+                self, auth_client_user_1, created_dialog_user1_user2
+            ):
+                """Тест: без chat_type -> 422"""
+                response = await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id)
+                )
+
+                HttpAssertions.assert_validation_error(response)
+
+            @pytest.mark.asyncio
+            async def test_invalid_chat_type(
+                self, auth_client_user_1, created_dialog_user1_user2
+            ):
+                """Тест: неизвестный chat_type -> 422"""
+                response = await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": "channel"},
+                )
+
+                HttpAssertions.assert_validation_error(response)
+
+            @pytest.mark.asyncio
+            async def test_invalid_chat_id(self, auth_client_user_1):
+                """Тест: chat_id не UUID -> 422"""
+                response = await auth_client_user_1.delete(
+                    url_builder.chats("not-a-uuid", "messages", "dev"),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                HttpAssertions.assert_validation_error(response)
+
+            @pytest.mark.asyncio
+            async def test_unauthorized(self, client, created_dialog_user1_user2):
+                """Тест: без авторизации -> 401"""
+                response = await client.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                HttpAssertions.assert_unauthorized_error(
+                    response, "Вы не авторизованы! Войдите пожалуйста в аккаунт"
                 )

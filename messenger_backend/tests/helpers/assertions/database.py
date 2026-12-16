@@ -81,6 +81,33 @@ class MessageDatabaseAssertions:
         return message
 
     @staticmethod
+    async def assert_message_not_exists(session: AsyncSession, message_id: UUID):
+        """Проверяет, что сообщения нет в БД"""
+        await DatabaseAssertions.assert_not_exists(session, Messages, id=message_id)
+
+    @staticmethod
+    async def assert_messages_count(
+        session: AsyncSession,
+        expected: int,
+        dialog_id: UUID | None = None,
+        group_id: UUID | None = None,
+    ):
+        """Проверяет, сколько сообщений в чате (диалоге или группе)"""
+        from sqlalchemy import select, func
+
+        stmt = (
+            select(func.count())
+            .select_from(Messages)
+            .where(Messages.dialog_id == dialog_id, Messages.group_id == group_id)
+        )
+        assert await session.scalar(stmt) == expected
+
+    @staticmethod
+    async def assert_no_message_statuses(session: AsyncSession, message_id: UUID):
+        """Проверяет, что у сообщения нет статусов чтения"""
+        assert await MessageCRUD.get_message_statuses(message_id, session) == []
+
+    @staticmethod
     async def assert_message_is_read(
         session: AsyncSession,
         message_id: UUID,
@@ -190,6 +217,12 @@ class DialogDatabaseAssertions:
         dialog = await DatabaseAssertions.assert_exists(session, Dialogs, id=dialog_id)
         assert dialog.last_message_id == last_message_id
 
+    @staticmethod
+    async def assert_no_last_message(session: AsyncSession, dialog_id: UUID):
+        """Проверяет, что у диалога нет последнего сообщения"""
+        dialog = await DatabaseAssertions.assert_exists(session, Dialogs, id=dialog_id)
+        assert dialog.last_message_id is None
+
 
 class GroupDatabaseAssertions:
     """Проверки для группы в БД"""
@@ -243,6 +276,12 @@ class GroupDatabaseAssertions:
         """Проверяет, последнее сообщение в группе по его id"""
         group = await DatabaseAssertions.assert_exists(session, Groups, id=group_id)
         assert group.last_message_id == last_message_id
+
+    @staticmethod
+    async def assert_no_last_message(session: AsyncSession, group_id: UUID):
+        """Проверяет, что у группы нет последнего сообщения"""
+        group = await DatabaseAssertions.assert_exists(session, Groups, id=group_id)
+        assert group.last_message_id is None
 
     @staticmethod
     async def assert_group_updated(

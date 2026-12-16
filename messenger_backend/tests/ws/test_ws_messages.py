@@ -4,11 +4,17 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 import pytest
 
+from src.core.config import get_settings
+from src.schemas.enums import MessageType
+from tests.fixtures.messages import create_message
 from tests.helpers.assertions import (
     WsAssertions,
     MessageDatabaseAssertions,
+    DialogDatabaseAssertions,
+    GroupDatabaseAssertions,
     FilesAssertions,
 )
+from tests.helpers.factories import FileFactory
 
 
 def dialog_message(chat_id, content="Hello!", **extra) -> dict:
@@ -301,12 +307,14 @@ class TestMessageFiles:
         assert data["file_url"] == file_url
         assert data["type"] == "file"
         assert WsAssertions.assert_event(ws_user_2.ws, "message_created")["file_url"] == file_url
+        FilesAssertions.assert_file_exists_and_delete(file_url, chat_id)
 
     async def test_file_of_another_chat_is_rejected_and_not_deleted(
         self, ws_user_1, created_dialog_user1_user2
     ):
         """Чужой файл нельзя прикрепить, и при ошибке он не удаляется"""
-        foreign = f"user_files/chats/{uuid4()}/file/uuid_secret.txt"
+        other_chat = uuid4()
+        foreign = f"user_files/chats/{other_chat}/file/uuid_secret.txt"
         self.write_file(foreign)
 
         reply = await ws_user_1.request(
@@ -317,7 +325,7 @@ class TestMessageFiles:
         )
 
         WsAssertions.assert_error(reply, code="InvalidMessageFileUrlError")
-        FilesAssertions.assert_file_exists(foreign)
+        FilesAssertions.assert_file_exists_and_delete(foreign, other_chat)
 
     @pytest.mark.parametrize("file_url", ["/etc/passwd", "user_files/chats/../../.env"])
     async def test_unsafe_file_url(
@@ -354,6 +362,7 @@ class TestMessageFiles:
 
         WsAssertions.assert_error(reply, code="MessageNotFoundError")
         FilesAssertions.assert_file_not_exists(file_url)
+        FilesAssertions.assert_chat_files_dir_exists_and_delete(chat_id)
 
     async def test_file_is_kept_if_sender_is_not_a_member(
         self, ws_user_2, created_dialog_user1_user3
@@ -369,7 +378,7 @@ class TestMessageFiles:
         )
 
         WsAssertions.assert_error(reply, code="UserIsNotDialogInterlocutorError")
-        FilesAssertions.assert_file_exists(file_url)
+        FilesAssertions.assert_file_exists_and_delete(file_url, chat_id)
 
 
 class TestMessageUpdate:
@@ -550,3 +559,228 @@ class TestMessageUpdate:
         )
 
         WsAssertions.assert_error(reply, code="MessageChangeTimeExpiredError")
+
+
+class TestMessageDelete:
+    """Тесты ws-команды message_delete"""
+
+    async def test_delete_message_in_dialog(
+        self,
+        ws_user_1,
+        ws_user_2,
+        created_message_in_dialog_1_2,
+        created_dialog_user1_user2,
+        test_db,
+    ):
+        """Тест: отправитель получает ack, собеседник - то же событием message_deleted"""
+        message = created_message_in_dialog_1_2
+
+        reply = await ws_user_1.request("message_delete", {"message_id": str(message.id)})
+
+        data = WsAssertions.assert_ack(reply)
+        assert data["message_id"] == str(message.id)
+        assert data["chat_id"] == str(created_dialog_user1_user2.id)
+        assert data["chat_type"] == "dialog"
+        assert "deleted_at" in data
+        async for session in test_db.create_session():
+            await MessageDatabaseAssertions.assert_message_not_exists(session, message.id)
+        # собеседник получает то же самое событием, отправитель - только ack
+        assert WsAssertions.assert_event(ws_user_2.ws, "message_deleted") == data
+        WsAssertions.assert_no_event(ws_user_1.ws, "message_deleted")
+
+    async def test_delete_message_in_group_reaches_all_members(
+        self,
+        ws_user_1,
+        ws_user_2,
+        ws_user_3,
+        created_message_in_group_1_2_3,
+        created_group_user1_user2_user3,
+    ):
+        """Тест: удаление сообщения в группе видят все участники"""
+        reply = await ws_user_1.request(
+            "message_delete", {"message_id": str(created_message_in_group_1_2_3.id)}
+        )
+
+        data = WsAssertions.assert_ack(reply)
+        assert data["chat_type"] == "group"
+        for client in (ws_user_2, ws_user_3):
+            event = WsAssertions.assert_event(client.ws, "message_deleted")
+            assert event["message_id"] == str(created_message_in_group_1_2_3.id)
+            assert event["chat_id"] == str(created_group_user1_user2_user3.id)
+
+    async def test_delete_message_when_others_are_offline(
+        self, ws_user_1, created_message_in_dialog_1_2
+    ):
+        """Тест: собеседник не в сети - сообщение удаляется, ошибок нет"""
+        reply = await ws_user_1.request(
+            "message_delete", {"message_id": str(created_message_in_dialog_1_2.id)}
+        )
+
+        WsAssertions.assert_ack(reply)
+
+    async def test_last_message_of_dialog_becomes_previous(
+        self,
+        ws_user_1,
+        created_user_1,
+        created_dialog_user1_user2,
+        test_db,
+    ):
+        """Тест: удалили последнее сообщение диалога -> последним становится предыдущее"""
+        now = datetime.now()
+        first = await create_message(
+            test_db,
+            created_user_1,
+            dialog=created_dialog_user1_user2,
+            created_at=now - timedelta(hours=2),
+        )
+        second = await create_message(
+            test_db,
+            created_user_1,
+            dialog=created_dialog_user1_user2,
+            created_at=now - timedelta(hours=1),
+        )
+
+        reply = await ws_user_1.request("message_delete", {"message_id": str(second.id)})
+
+        WsAssertions.assert_ack(reply)
+        async for session in test_db.create_session():
+            await DialogDatabaseAssertions.assert_last_message(
+                session, created_dialog_user1_user2.id, first.id
+            )
+
+    async def test_last_message_of_group_is_cleared_when_chat_becomes_empty(
+        self,
+        ws_user_1,
+        created_message_in_group_1_2_3,
+        created_group_user1_user2_user3,
+        test_db,
+    ):
+        """Тест: удалили единственное сообщение группы -> у группы нет последнего сообщения"""
+        await ws_user_1.request(
+            "message_delete", {"message_id": str(created_message_in_group_1_2_3.id)}
+        )
+
+        async for session in test_db.create_session():
+            await GroupDatabaseAssertions.assert_no_last_message(
+                session, created_group_user1_user2_user3.id
+            )
+
+    async def test_file_of_deleted_message_is_removed(
+        self,
+        ws_user_1,
+        created_user_1,
+        created_dialog_user1_user2,
+        test_db,
+    ):
+        """Тест: файл удалённого сообщения удаляется из хранилища"""
+        chat_id = created_dialog_user1_user2.id
+        file_url = FileFactory.create_stored_file(
+            f"user_files/chats/{chat_id}/file/uuid_report.txt"
+        )
+        message = await create_message(
+            test_db,
+            created_user_1,
+            dialog=created_dialog_user1_user2,
+            content=None,
+            message_type=MessageType.FILE,
+            file_url=file_url,
+        )
+
+        reply = await ws_user_1.request("message_delete", {"message_id": str(message.id)})
+
+        WsAssertions.assert_ack(reply)
+        FilesAssertions.assert_file_not_exists(file_url)
+        FilesAssertions.assert_chat_files_dir_exists_and_delete(chat_id)
+
+    async def test_statuses_are_removed_with_message(
+        self,
+        ws_user_1,
+        created_not_read_message_statuses_in_dialog_1_2,
+        test_db,
+    ):
+        """Тест: статусы чтения удалённого сообщения удаляются"""
+        message = created_not_read_message_statuses_in_dialog_1_2
+
+        await ws_user_1.request("message_delete", {"message_id": str(message.id)})
+
+        async for session in test_db.create_session():
+            await MessageDatabaseAssertions.assert_no_message_statuses(session, message.id)
+
+    async def test_deleted_message_cannot_be_edited_or_deleted_again(
+        self, ws_user_1, created_message_in_dialog_1_2
+    ):
+        """Тест: удалённое сообщение нельзя ни изменить, ни удалить повторно"""
+        message_id = str(created_message_in_dialog_1_2.id)
+        await ws_user_1.request("message_delete", {"message_id": message_id})
+
+        update = await ws_user_1.request(
+            "message_update", {"id": message_id, "content": "late edit"}
+        )
+        delete = await ws_user_1.request("message_delete", {"message_id": message_id})
+
+        WsAssertions.assert_error(update, code="MessageNotFoundError")
+        WsAssertions.assert_error(delete, code="MessageNotFoundError")
+
+    async def test_not_the_author(
+        self, ws_user_2, ws_user_1, created_message_in_dialog_1_2, test_db
+    ):
+        """Тест: чужое сообщение -> error UserCannotDeleteMessageError, событий нет, сообщение на месте"""
+        message = created_message_in_dialog_1_2
+
+        reply = await ws_user_2.request("message_delete", {"message_id": str(message.id)})
+
+        WsAssertions.assert_error(reply, code="UserCannotDeleteMessageError")
+        assert ws_user_1.ws.sent == []
+        async for session in test_db.create_session():
+            await MessageDatabaseAssertions.assert_message_exists(
+                session, message.id, message.sender_id, message.content
+            )
+
+    async def test_message_not_found(self, ws_user_1):
+        """Тест: несуществующее сообщение -> error MessageNotFoundError"""
+        reply = await ws_user_1.request("message_delete", {"message_id": str(uuid4())})
+
+        WsAssertions.assert_error(reply, code="MessageNotFoundError")
+
+    async def test_delete_time_expired(
+        self,
+        ws_user_1,
+        ws_user_2,
+        created_user_1,
+        created_dialog_user1_user2,
+        test_db,
+    ):
+        """Тест: время на удаление истекло -> error MessageDeleteTimeExpiredError, событий нет"""
+        old = datetime.now() - get_settings().message.deletion_time - timedelta(minutes=1)
+        message = await create_message(
+            test_db, created_user_1, dialog=created_dialog_user1_user2, created_at=old
+        )
+
+        reply = await ws_user_1.request("message_delete", {"message_id": str(message.id)})
+
+        WsAssertions.assert_error(reply, code="MessageDeleteTimeExpiredError")
+        assert ws_user_2.ws.sent == []
+
+    async def test_message_id_is_required(self, ws_user_1):
+        """Тест: без message_id -> error ValidationError"""
+        reply = await ws_user_1.request("message_delete", {})
+
+        WsAssertions.assert_error(reply, code="ValidationError")
+
+    async def test_message_id_must_be_uuid(self, ws_user_1):
+        """Тест: message_id не UUID -> error ValidationError"""
+        reply = await ws_user_1.request("message_delete", {"message_id": "123"})
+
+        WsAssertions.assert_error(reply, code="ValidationError")
+
+    async def test_frames_have_uniform_format(
+        self, ws_user_1, ws_user_2, created_message_in_dialog_1_2
+    ):
+        """Тест: все кадры сценария (ack, событие, error) имеют единый формат"""
+        message_id = str(created_message_in_dialog_1_2.id)
+
+        await ws_user_1.send("message_delete", {"message_id": message_id})
+        await ws_user_1.send("message_delete", {"message_id": message_id})  # ошибка
+
+        WsAssertions.assert_all_frames_valid(ws_user_1.ws)
+        WsAssertions.assert_all_frames_valid(ws_user_2.ws)
