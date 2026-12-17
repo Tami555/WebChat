@@ -18,6 +18,7 @@ class MessageIdRequest(BaseModel):
 class ShortMessageResponse(BaseModel):
     """Схема сообщения (не полная)"""
 
+    id: UUID
     sender: ShortUserResponse | None = None
     type: MessageType = MessageType.TEXT
     created_at: datetime.datetime
@@ -30,13 +31,20 @@ class ShortMessageResponse(BaseModel):
 class MessageResponse(ShortMessageResponse):
     """Схема сообщения"""
 
-    id: UUID
     file_url: str | None = None
     sticker: StickerResponse | None = None
     reply_message: ShortMessageResponse | None = None
     is_edited: bool
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class MessagesPageResponse(BaseModel):
+    """Страница сообщений чата (курсорная пагинация)"""
+
+    items: list[MessageResponse]  # всегда от новых к старым
+    has_more_before: bool  # есть ещё более старые сообщения
+    has_more_after: bool  # есть ещё более новые сообщения
 
 
 class MessageCreateRequest(BaseModel):

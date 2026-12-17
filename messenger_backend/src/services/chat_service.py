@@ -6,6 +6,7 @@ from src.crud import ChatCRUD
 from src.models import Messages, Users
 from src.schemas import (
     MessageResponse,
+    MessagesPageResponse,
     MediaResponse,
     AllChatsResponse,
     DeleteChatMessagesResponse,
@@ -14,7 +15,11 @@ from src.schemas.enums import AvailableMediaType, ChatType
 from src.services.dialog_service import DialogService
 from src.services.files import MessageFileService
 from src.services.group_service import GroupService
-from src.exceptions import UnsupportedChatTypeError
+from src.exceptions import (
+    UnsupportedChatTypeError,
+    ConflictingMessageCursorsError,
+    MessageNotFoundError,
+)
 
 
 class ChatService:
@@ -148,31 +153,64 @@ class ChatService:
         user_id: UUID,
         chat_id: UUID,
         chat_type: ChatType,
-        page: int,
         limit: int,
         session: AsyncSession,
-    ) -> list[MessageResponse]:
-        """Получить страницу сообщений из чата и пометить их как прочитанные."""
+        before: UUID | None = None,
+        after: UUID | None = None,
+        around: UUID | None = None,
+    ) -> MessagesPageResponse:
+        """
+        Получить страницу сообщений чата (курсорная пагинация) и пометить
+        полученные сообщения как прочитанные.
+
+        Без курсора - самые новые сообщения; before - старше этого сообщения;
+        after - новее этого сообщения; around - окно вокруг этого сообщения.
+        """
         await ChatService.check_user_is_member(
             user_id=user_id, chat_id=chat_id, chat_type=chat_type, session=session
         )
-        messages = await ChatCRUD.get_messages_by_chat(
-            group_id=chat_id if chat_type is ChatType.GROUP else None,
-            dialog_id=chat_id if chat_type is ChatType.DIALOGS else None,
-            page=page,
+        if sum(cursor is not None for cursor in (before, after, around)) > 1:
+            raise ConflictingMessageCursorsError()
+
+        dialog_id = chat_id if chat_type is ChatType.DIALOGS else None
+        group_id = chat_id if chat_type is ChatType.GROUP else None
+
+        # Курсор - сообщение именно этого чата
+        cursors: dict[str, Messages] = {}
+        for name, message_id in (("before", before), ("after", after), ("around", around)):
+            if message_id is None:
+                continue
+            message = await ChatCRUD.get_message_in_chat(
+                message_id, session, dialog_id=dialog_id, group_id=group_id
+            )
+            if message is None:
+                raise MessageNotFoundError()
+            cursors[name] = message
+
+        messages, has_more_before, has_more_after = await ChatCRUD.get_messages_page(
             limit=limit,
             session=session,
+            dialog_id=dialog_id,
+            group_id=group_id,
+            **cursors,
         )
         if messages:
+            # Прочитанными становятся только полученные сообщения
             await ChatCRUD.mark_messages_as_read_by_chat(
                 user_id=user_id,
-                group_id=chat_id if chat_type is ChatType.GROUP else None,
-                dialog_id=chat_id if chat_type is ChatType.DIALOGS else None,
+                dialog_id=dialog_id,
+                group_id=group_id,
+                message_ids=[message.id for message in messages],
                 session=session,
             )
-        message_adapter = TypeAdapter(list[MessageResponse])
-        messages_response: list[MessageResponse] = message_adapter.validate_python(messages, from_attributes=True)
-        return messages_response
+        items = TypeAdapter(list[MessageResponse]).validate_python(
+            messages, from_attributes=True
+        )
+        return MessagesPageResponse(
+            items=items,
+            has_more_before=has_more_before,
+            has_more_after=has_more_after,
+        )
 
     @staticmethod
     async def get_chat_media(

@@ -18,6 +18,7 @@ __all__ = (
     # сообщения
     "ShortMessageResponse",
     "MessageResponse",
+    "MessagesPageResponse",
     "MessageCreateRequest",
     "MessageUpdateRequest",
     "MessageUpdateResponse",
@@ -126,6 +127,7 @@ from .users import (
 from .messages import (
     ShortMessageResponse,
     MessageResponse,
+    MessagesPageResponse,
     MessageCreateRequest,
     MessageUpdateRequest,
     MessageUpdateResponse,

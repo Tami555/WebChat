@@ -47,6 +47,7 @@ __all__ = (
     "ReplyMessageCannotReferToItself",
     "ContradictoryMessageUpdateError",
     "UnsupportedChatTypeError",
+    "ConflictingMessageCursorsError",
     "StickerNotFoundError",
     "WebSocketCommandTypeNotFoundError",
 )
@@ -110,6 +111,6 @@ from .errors.messages import (
     MessageDeleteTimeExpiredError,
     UserCannotDeleteMessageError,
 )
-from .errors.chats import UnsupportedChatTypeError
+from .errors.chats import UnsupportedChatTypeError, ConflictingMessageCursorsError
 from .errors.stickers import StickerNotFoundError
 from .errors.websocket import WebSocketCommandTypeNotFoundError

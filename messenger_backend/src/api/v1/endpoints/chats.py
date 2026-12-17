@@ -8,7 +8,7 @@ from src.core.database import database_helper
 from src.models import Users
 from src.schemas import (
     AllChatsResponse,
-    MessageResponse,
+    MessagesPageResponse,
     MediaResponse,
     DeleteChatMessagesResponse,
 )
@@ -27,22 +27,30 @@ async def get_user_chats(
     return await ChatService.get_all_chats(user=user, session=session)
 
 
-@router.get("/{chat_id}/messages", response_model=list[MessageResponse])
+@router.get("/{chat_id}/messages", response_model=MessagesPageResponse)
 async def get_chat_messages(
     chat_id: UUID,
     chat_type: Annotated[ChatType, Query],
-    page: Annotated[int, Query(gt=0)] = 1,
-    limit: Annotated[int, Query(gt=0)] = 50,
+    before: Annotated[UUID | None, Query()] = None,
+    after: Annotated[UUID | None, Query()] = None,
+    around: Annotated[UUID | None, Query()] = None,
+    limit: Annotated[int, Query(gt=0, le=100)] = 50,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Получить сообщения из чата с лимитом"""
+) -> MessagesPageResponse:
+    """
+    Получить сообщения чата (курсорная пагинация), от новых к старым
+    Без курсора - самые новые. Курсор - id сообщения, можно передать один из:
+    before (старше него), after (новее него), around (окно вокруг него)
+    """
     return await ChatService.get_messages_by_chat(
         user_id=user.id,
         chat_id=chat_id,
         chat_type=chat_type,
-        page=page,
         limit=limit,
+        before=before,
+        after=after,
+        around=around,
         session=session,
     )
 
