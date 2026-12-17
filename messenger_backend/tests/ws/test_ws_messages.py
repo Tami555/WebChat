@@ -48,8 +48,6 @@ class TestMessageCreate:
         reply = await ws_user_1.request(
             "message_create", dialog_message(created_dialog_user1_user2.id, "Hi!")
         )
-        print("наш запрос", dialog_message(created_dialog_user1_user2.id, "Hi!"))
-
         data = WsAssertions.assert_ack(reply)
         assert data["content"] == "Hi!"
         assert data["type"] == "text"

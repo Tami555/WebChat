@@ -20,6 +20,9 @@ from src.schemas import (
     DeleteChatMessagesCommandData,
     DeleteMessageResponse,
     DeleteChatMessagesResponse,
+    ShortMessageResponse,
+    MessageResponse,
+    MessagesPageResponse,
     MessageDeletedEventData,
     ChatMessagesDeletedEventData,
 )
@@ -297,3 +300,60 @@ class TestDeleteSchemas:
             ChatMessagesDeletedEventData(
                 chat_id=uuid4(), chat_type="group", deleted_messages=3
             )
+
+
+class TestMessageResponseSchemas:
+    """Тесты схем ответов сообщений (id, ответное сообщение, страница с курсором)"""
+
+    @staticmethod
+    def message_data(**extra) -> dict:
+        return {
+            "id": uuid4(),
+            "type": "text",
+            "created_at": datetime(2025, 1, 2, 3, 4, 5),
+            "content": "text",
+            "is_edited": False,
+            **extra,
+        }
+
+    def test_short_message_requires_id(self):
+        """Тест: в сокращённой схеме сообщения (она же reply_message) id обязателен"""
+        data = self.message_data()
+        data.pop("id")
+
+        with pytest.raises(ValidationError):
+            ShortMessageResponse(**data)
+
+    def test_reply_message_contains_id(self):
+        """Тест: в reply_message есть id исходного сообщения (для прокрутки к нему)"""
+        target_id = uuid4()
+
+        message = MessageResponse(
+            **self.message_data(reply_message=self.message_data(id=target_id))
+        )
+
+        assert message.reply_message.id == target_id
+        assert message.model_dump()["reply_message"]["id"] == target_id
+
+    def test_message_without_reply(self):
+        """Тест: у обычного сообщения reply_message=None"""
+        assert MessageResponse(**self.message_data()).reply_message is None
+
+    def test_page_requires_flags(self):
+        """Тест: у страницы сообщений обязательны оба признака продолжения"""
+        with pytest.raises(ValidationError):
+            MessagesPageResponse(items=[], has_more_before=True)
+        with pytest.raises(ValidationError):
+            MessagesPageResponse(items=[], has_more_after=True)
+
+    def test_page(self):
+        """Тест: страница хранит сообщения и признаки продолжения в обе стороны"""
+        page = MessagesPageResponse(
+            items=[MessageResponse(**self.message_data())],
+            has_more_before=True,
+            has_more_after=False,
+        )
+
+        assert len(page.items) == 1
+        assert page.has_more_before is True
+        assert page.has_more_after is False

@@ -6,7 +6,12 @@ from datetime import datetime, timedelta
 from src.core.config import get_settings
 from src.crud import MessageCRUD
 from src.models import Messages
-from src.schemas import MessageResponse, MessageUpdateResponse, DeleteMessageResponse
+from src.schemas import (
+    MessageResponse,
+    MessagesPageResponse,
+    MessageUpdateResponse,
+    DeleteMessageResponse,
+)
 from src.schemas.enums import ChatType, MessageType
 from tests.helpers.assertions import (
     DatabaseAssertions,
@@ -1509,10 +1514,10 @@ class TestMessages:
                     TestMessages.get_messages_url(created_dialog_user1_user2.id),
                     params={"chat_type": ChatType.DIALOGS},
                 )
-                messages = HttpAssertions.assert_success_response(
-                    response, MessageResponse, is_list=True
+                page = HttpAssertions.assert_success_response(
+                    response, MessagesPageResponse
                 )
-                assert {m.id for m in messages} == {first.id, third.id}
+                assert {m.id for m in page.items} == {first.id, third.id}
 
             @pytest.mark.asyncio
             async def test_delete_message_twice(
