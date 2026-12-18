@@ -31,7 +31,6 @@ from src.schemas import (
 )
 from src.schemas.enums import WebSocketEventType as E
 from src.services import MessageService, UserService
-from src.services.files import MessageFileService
 from src.services.websocket.broadcaster import Broadcaster
 from src.utils.notifications import get_notification_manager
 
@@ -66,8 +65,8 @@ class MessageWsService:
             raise
         except Exception:
             if message_data.file_url is not None:
-                await MessageFileService.delete_unused(
-                    message_data.chat_id, message_data.file_url
+                await MessageService.delete_unused_file(
+                    message_data.chat_id, message_data.file_url, session
                 )
             raise
 

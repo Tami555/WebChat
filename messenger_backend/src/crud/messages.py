@@ -2,7 +2,7 @@ import datetime
 from uuid import UUID
 from typing import Iterable
 
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, exists
 from sqlalchemy.orm import joinedload
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,6 +51,12 @@ class MessageCRUD:
         """Обновление сообщения"""
         await session.commit()
         return message
+
+    @staticmethod
+    async def is_file_url_used(file_url: str, session: AsyncSession) -> bool:
+        """Проверка, что файл уже прикреплен к какому-либо сообщению"""
+        stmt = select(exists().where(Messages.file_url == file_url))
+        return bool(await session.scalar(stmt))
 
     @staticmethod
     async def delete_message(message_id: UUID, session: AsyncSession) -> None:

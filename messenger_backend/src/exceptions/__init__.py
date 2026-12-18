@@ -40,6 +40,10 @@ __all__ = (
     "UserIsNotMessageSenderError",
     "MessageDeleteTimeExpiredError",
     "UserCannotDeleteMessageError",
+    "InvalidMessageContentError",
+    "SystemMessageCreationForbiddenError",
+    "UnsupportedMessageTypeError",
+    "FileAlreadyAttachedError",
     "MessageBecomeEmptyError",
     "SystemMessagesNotChangedError",
     "InvalidMessageUpdateError",
@@ -110,6 +114,10 @@ from .errors.messages import (
     ContradictoryMessageUpdateError,
     MessageDeleteTimeExpiredError,
     UserCannotDeleteMessageError,
+    InvalidMessageContentError,
+    SystemMessageCreationForbiddenError,
+    FileAlreadyAttachedError,
+    UnsupportedMessageTypeError
 )
 from .errors.chats import UnsupportedChatTypeError, ConflictingMessageCursorsError
 from .errors.stickers import StickerNotFoundError

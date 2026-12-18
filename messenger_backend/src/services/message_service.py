@@ -10,7 +10,7 @@ from src.services.chat_service import ChatService
 from src.services.sticker_service import StickerService
 from src.services.files import MessageFileService
 
-from src.crud import MessageCRUD
+from src.crud import MessageCRUD, ChatCRUD
 from src.models import Messages, Users
 from src.schemas.enums import ChatType, MessageType, AvailableMediaType
 from src.schemas import (
@@ -34,6 +34,10 @@ from src.exceptions import (
     MessageChangeTimeExpiredError,
     MessageDeleteTimeExpiredError,
     UserCannotDeleteMessageError,
+    InvalidMessageContentError,
+    SystemMessageCreationForbiddenError,
+    FileAlreadyAttachedError,
+    UnsupportedMessageTypeError,
     UserIsNotMessageSenderError,
     MessageBecomeEmptyError,
     SystemMessagesNotChangedError,
@@ -85,7 +89,6 @@ class MessageService:
         )
         return await MessageFileService.upload(data=upload_data, file=upload_file, user=user)
 
-
     @staticmethod
     async def download_message_file(
         download_data: DownloadMessageFileRequest,
@@ -102,6 +105,22 @@ class MessageService:
         )
         return await MessageFileService.download(data=download_data)
     
+    @staticmethod
+    async def delete_unused_file(
+        chat_id: UUID, file_url: str, session: AsyncSession
+    ) -> None:
+        """
+        Удалить загруженный файл, если сообщение с ним не создалось
+        Файл, прикрепленный к какому-либо сообщению, не удаляется
+        """
+        try:
+            if await MessageCRUD.is_file_url_used(file_url, session):
+                return
+        except Exception:
+            # Не смогли проверить - файл на всякий случай оставляем
+            logger.exception("Не удалось проверить, используется ли файл")
+            return
+        await MessageFileService.delete_unused(chat_id, file_url)
 
     @staticmethod
     async def create_message(
@@ -110,6 +129,10 @@ class MessageService:
         message_data: MessageCreateRequest,
     ) -> MessageResponse:
         """Создание сообщения в чате"""
+
+        dialog_id = message_data.chat_id if message_data.chat_type is ChatType.DIALOGS else None
+        group_id = message_data.chat_id if message_data.chat_type is ChatType.GROUP else None
+        
         # Проверка, что отправитель является участником чата
         await ChatService.check_user_is_member(
             user_id=user.id,
@@ -117,36 +140,72 @@ class MessageService:
             chat_type=message_data.chat_type,
             session=session,
         )
-        # Проверка на тип сообщения и наличие его содержимого
-        match message_data.message_type:
-            case msg_type if (
-                msg_type in [MessageType.TEXT, MessageType.SYSTEM]
-                and message_data.content is None
-            ):
-                raise MissedDataForMessageTypeError(msg_type, ("content",))
+        # Системные сообщения пользователь создать не может
+        if message_data.message_type is MessageType.SYSTEM:
+            raise SystemMessageCreationForbiddenError()
 
-            case msg_type if (
-                msg_type is MessageType.STICKER and message_data.sticker_id is None
-            ):
-                raise MissedDataForMessageTypeError(msg_type, ("sticker_id",))
+        # Проверка на необходимые данные и 
+        # на противоречие содержимому этого типа сообщения
+        msg_type = message_data.message_type
+        missed_data: list[str] = []
+        forbidden: list[str] = []
+        if msg_type is MessageType.STICKER:
+            # необходимые данные для этого типа
+            if message_data.sticker_id is None:
+                missed_data.append("sticker_id")
+            # противоречие содержимому
+            if message_data.content is not None:
+                forbidden.append("content")
+            if message_data.file_url is not None:
+                forbidden.append("file_url") 
 
-            case msg_type if (
-                msg_type in [MessageType.IMAGE, MessageType.VOICE, MessageType.FILE]
-                and message_data.file_url is None
-            ):
-                raise MissedDataForMessageTypeError(msg_type, ("message_file",))
+        elif msg_type is MessageType.TEXT:
+            # необходимые данные для этого типа
+            if message_data.content is None:
+                missed_data.append("content")
+            # противоречие содержимому
+            if message_data.sticker_id is not None:
+                forbidden.append("sticker_id")        
+            if message_data.file_url is not None:
+                forbidden.append("file_url")
 
-        # Файл должен лежать в папке этого чата
+        elif msg_type in AvailableMediaType:
+            # необходимые данные для этого типа
+            if message_data.file_url is None:
+                missed_data.append("file_url")
+            # противоречие содержимому
+            if message_data.sticker_id is not None:
+                forbidden.append("sticker_id")
+        else:
+            raise UnsupportedMessageTypeError(msg_type)
+
+        if missed_data:
+            raise MissedDataForMessageTypeError(msg_type, tuple(missed_data))            
+        if forbidden:
+            raise InvalidMessageContentError(msg_type, tuple(forbidden))
+
+        # Файл должен лежать в папке этого чата и не быть прикреплен к другому сообщению
         if message_data.file_url is not None:
             MessageFileService.ensure_belongs_to_chat(
                 message_data.file_url, message_data.chat_id
             )
+            if await MessageCRUD.is_file_url_used(message_data.file_url, session):
+                raise FileAlreadyAttachedError()
+            # Проверка соответствия типа сообщения и типа файла
+            media_type = MessageFileService.get_message_type(message_data.file_url)
+            if media_type is None or media_type != message_data.message_type:
+                raise NotCorrectMessageTypeForFileTypeError(message_data.message_type, message_data.file_url)
 
-        # Проверка существования сообщения ответа
+        # Проверка существования сообщения ответа и на пренадлежность его к этому чату
         if message_data.reply_message_id is not None:
-            await MessageService.get_message_by_id(
-                message_data.reply_message_id, session
+            message = await ChatCRUD.get_message_in_chat(
+                message_data.reply_message_id,
+                session, 
+                group_id=group_id,
+                dialog_id=dialog_id
             )
+            if message is None:
+                raise MessageNotFoundError()
 
         # Проверка существования стикера
         if message_data.message_type is MessageType.STICKER:
@@ -159,16 +218,8 @@ class MessageService:
         # Создание
         new_message = Messages(
             sender_id=user.id,
-            dialog_id=(
-                message_data.chat_id
-                if message_data.chat_type is ChatType.DIALOGS
-                else None
-            ),
-            group_id=(
-                message_data.chat_id
-                if message_data.chat_type is ChatType.GROUP
-                else None
-            ),
+            dialog_id=dialog_id,
+            group_id=group_id,
             type=message_data.message_type,
             content=message_data.content,
             file_url=message_data.file_url,
@@ -293,6 +344,8 @@ class MessageService:
             MessageFileService.ensure_belongs_to_chat(
                 message_data.file_url, message.dialog_id or message.group_id
             )
+            if await MessageCRUD.is_file_url_used(message_data.file_url, session):
+                raise FileAlreadyAttachedError()
             new_media_type = MessageFileService.get_message_type(message_data.file_url)
             if new_media_type is None:
                 raise InvalidMessageUpdateError()

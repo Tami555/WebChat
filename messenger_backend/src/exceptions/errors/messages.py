@@ -130,3 +130,42 @@ class UserCannotDeleteMessageError(BaseAppException):
             message="Удалять сообщение может только отправитель",
             status_code=status.HTTP_403_FORBIDDEN,
         )
+
+
+class InvalidMessageContentError(BaseAppException):
+    """Сообщение определенного типа содержит данные, которые для него не предусмотрены"""
+
+    def __init__(self, message_type: str, data: tuple):
+        super().__init__(
+            message=f"Для типа сообщения {message_type} нельзя указывать данные {",".join(data)}",
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
+
+
+class SystemMessageCreationForbiddenError(BaseAppException):
+    """Системные сообщения создаются только сервером"""
+
+    def __init__(self):
+        super().__init__(
+            message="Системные сообщения создаются только сервером",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+
+class FileAlreadyAttachedError(BaseAppException):
+    """Файл уже прикреплен к другому сообщению"""
+
+    def __init__(self):
+        super().__init__(
+            message="Файл уже прикреплен к другому сообщению",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+class UnsupportedMessageTypeError(BaseAppException):
+    """Неподдерживаемый тип сообщения"""
+
+    def __init__(self, message_type: str):
+        super().__init__(
+            message=f"Неподдерживаемый тип сообщения: {message_type}",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
