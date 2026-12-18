@@ -65,6 +65,16 @@ class FileFactory:
         return content_types.get(suffix, "application/octet-stream")
 
     @staticmethod
+    def create_stored_file(relative_path: str, content: bytes = b"data") -> str:
+        """Создает реальный файл в тестовом хранилище, возвращает его путь (file_url)"""
+        from src.core.storage.file_manager import LocalFileManager
+
+        path = LocalFileManager.get_base_dir() / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        return relative_path
+
+    @staticmethod
     def cleanup_test_messages_files(chat_id: UUID):
         """Удаляет тестовые файлы после тестов"""
         import shutil

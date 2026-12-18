@@ -1,6 +1,7 @@
 import datetime
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Any
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from fastapi import Form
 
 from .enums import MessageType, ChatType
@@ -8,9 +9,16 @@ from .users import ShortUserResponse
 from .sticker import ShortStickerResponse, StickerResponse
 
 
+class MessageIdRequest(BaseModel):
+    """Схема запроса сообщения по id"""
+
+    message_id: UUID
+
+
 class ShortMessageResponse(BaseModel):
     """Схема сообщения (не полная)"""
 
+    id: UUID
     sender: ShortUserResponse | None = None
     type: MessageType = MessageType.TEXT
     created_at: datetime.datetime
@@ -23,7 +31,6 @@ class ShortMessageResponse(BaseModel):
 class MessageResponse(ShortMessageResponse):
     """Схема сообщения"""
 
-    id: UUID
     file_url: str | None = None
     sticker: StickerResponse | None = None
     reply_message: ShortMessageResponse | None = None
@@ -32,13 +39,21 @@ class MessageResponse(ShortMessageResponse):
     model_config = ConfigDict(from_attributes=True)
 
 
+class MessagesPageResponse(BaseModel):
+    """Страница сообщений чата (курсорная пагинация)"""
+
+    items: list[MessageResponse]  # всегда от новых к старым
+    has_more_before: bool  # есть ещё более старые сообщения
+    has_more_after: bool  # есть ещё более новые сообщения
+
+
 class MessageCreateRequest(BaseModel):
     """Схема создания сообщения"""
 
     chat_id: UUID
     chat_type: ChatType
     message_type: MessageType
-    content: str | None = None
+    content: str | None = Field(default=None, min_length=1, max_length=4000)
     sticker_id: UUID | None = None
     reply_message_id: UUID | None = None
     file_url: str | None = None
@@ -65,6 +80,66 @@ class MessageCreateRequest(BaseModel):
             file_url=file_url,
             created_at=created_at,
         )
+
+
+class MessageUpdateRequest(BaseModel):
+    """Схема редактирования сообщения"""
+
+    id: UUID
+    content: str | None = Field(default=None, min_length=1, max_length=4000)
+    content_delete: bool | None = None
+    reply_message_id: UUID | None = None
+    reply_message_delete: bool | None = None
+    sticker_id: UUID | None = None
+    file_url: str | None = None
+    file_delete: bool | None = None
+
+    @staticmethod
+    def update_message_by_form(
+        id: UUID = Form(...),
+        content: str | None = Form(default=None),
+        content_delete: bool | None = Form(default=None),
+        reply_message_id: UUID | None = Form(default=None),
+        reply_message_delete: bool | None = Form(default=None),
+        sticker_id: UUID | None = Form(default=None),
+        file_url: str | None = Form(default=None),
+        file_delete: bool | None = Form(default=None),
+    ) -> "MessageUpdateRequest":
+        return MessageUpdateRequest(
+            id=id,
+            content=content,
+            content_delete=content_delete,
+            reply_message_id=reply_message_id,
+            reply_message_delete=reply_message_delete,
+            sticker_id=sticker_id,
+            file_url=file_url,
+            file_delete=file_delete,
+        )
+
+    @model_validator(mode="after")
+    def check_delete_flags(self):
+        """Проверка, что флаги *_delete должны быть либо True либо None"""
+        for field in ["content_delete", "reply_message_delete", "file_delete"]:
+            val = getattr(self, field)
+            if val is False:
+                setattr(self, field, None)
+        return self
+
+
+class MessageUpdateResponse(BaseModel):
+    """Ответ на редактирование сообщения"""
+
+    id: UUID
+    chat_id: UUID
+    changes: dict[str, Any]  # только изменившиеся поля
+
+
+class DeleteMessageResponse(MessageIdRequest):
+    """Ответ на удаление сообщения"""
+
+    chat_id: UUID
+    chat_type: ChatType
+    deleted_at: datetime.datetime
 
 
 class SystemMessageResponse(BaseModel):

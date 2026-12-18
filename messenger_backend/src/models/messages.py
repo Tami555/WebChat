@@ -31,19 +31,19 @@ class Messages(UUIDPrimaryKey, Base):
     type: Mapped[MessageType] = mapped_column(
         SQLEnum(MessageType, name="message_types"), default=MessageType.TEXT
     )
-    content: Mapped[str] = mapped_column(Text, nullable=True)
-    file_url: Mapped[str] = mapped_column(nullable=True)
+    content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    file_url: Mapped[str | None] = mapped_column(nullable=True)
     sticker_id: Mapped[UUID] = mapped_column(
         ForeignKey("stickers.id", ondelete="CASCADE"), nullable=True
     )
-    reply_to_id: Mapped[UUID] = mapped_column(
+    reply_to_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("messages.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime.datetime] = mapped_column(
         default=datetime.datetime.now, server_default=func.now(), index=True
     )
-    is_deleted: Mapped[bool] = mapped_column(default=False, index=True)
     is_edited: Mapped[bool] = mapped_column(default=False)
+    edited_at: Mapped[datetime.datetime] = mapped_column(nullable=True)
 
     __table_args__ = (
         CheckConstraint(

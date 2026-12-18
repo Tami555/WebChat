@@ -1,18 +1,20 @@
+from datetime import datetime, timedelta
 import pytest
 from uuid import UUID, uuid4
-from pathlib import Path
 
-from src.schemas.enums import ChatType, MessageType
+from src.schemas import DeleteChatMessagesResponse, MessageResponse, MessagesPageResponse
 from tests.helpers.assertions import (
     HttpAssertions,
     MessageDatabaseAssertions,
-    GroupDatabaseAssertions,
     DialogDatabaseAssertions,
+    GroupDatabaseAssertions,
     FilesAssertions,
 )
 from tests.helpers import url_builder
-from tests.fixtures.data import UserDataFactory, MessagesDataFactory
 from tests.helpers.factories import FileFactory
+from tests.fixtures.messages import create_message, create_statuses
+from tests.fixtures.data import UserDataFactory
+from src.schemas.enums import ChatType, MessageType
 
 
 class TestChats:
@@ -20,7 +22,6 @@ class TestChats:
 
     # URLs
     get_chats_url = url_builder.chats("/")
-    create_message_url = url_builder.chats("messages", "create")
 
     @staticmethod
     def get_messages_url(chat_id: UUID):
@@ -29,6 +30,10 @@ class TestChats:
     @staticmethod
     def get_media_url(chat_id: UUID):
         return url_builder.chats(str(chat_id), "media")
+
+    @staticmethod
+    def delete_messages_url(chat_id: UUID):
+        return url_builder.chats(str(chat_id), "messages", "dev")
 
     class TestGetChats:
         """Тесты получения списка чатов"""
@@ -338,8 +343,8 @@ class TestChats:
                     get_messages_url, params={"chat_type": ChatType.DIALOGS}
                 )
                 data = HttpAssertions.assert_success_response(
-                    response=response, response_model=MessageResponse, is_list=True
-                )
+                    response=response, response_model=MessagesPageResponse
+                ).items
                 assert len(data) == 1
                 message = data[0]
                 assert message.content == "Hello from user 1 to user 2!"
@@ -351,33 +356,26 @@ class TestChats:
                     )
 
             @pytest.mark.asyncio
-            async def test_get_messages_dialog_with_pagination(
+            async def test_get_messages_dialog_before_oldest_is_empty(
                 self,
                 auth_client_user_2,
                 created_multiple_messages_in_dialog_1_2,
                 created_dialog_user1_user2,
             ):
-                """
-                Тест: получение сообщений с пагинацией (page=2, limit=3)
-                Ожидается: пустой список (всего 3 сообщения)
-                """
-                from src.schemas import MessageResponse
+                """Тест: before = самое старое сообщение -> пустая страница, старше ничего нет"""
+                oldest = created_multiple_messages_in_dialog_1_2[0]
 
-                get_messages_url = TestChats.get_messages_url(
-                    created_dialog_user1_user2.id
-                )
                 response = await auth_client_user_2.get(
-                    get_messages_url,
-                    params={
-                        "chat_type": ChatType.DIALOGS,
-                        "page": 2,
-                        "limit": 3,
-                    },
+                    TestChats.get_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS, "before": str(oldest.id)},
                 )
-                data = HttpAssertions.assert_success_response(
-                    response=response, response_model=MessageResponse, is_list=True
+
+                page = HttpAssertions.assert_success_response(
+                    response=response, response_model=MessagesPageResponse
                 )
-                assert len(data) == 0
+                assert page.items == []
+                assert page.has_more_before is False
+                assert page.has_more_after is True
 
             @pytest.mark.asyncio
             async def test_get_messages_dialog_with_limit_one(
@@ -388,26 +386,21 @@ class TestChats:
             ):
                 """
                 Тест: получение сообщений с limit=1
-                Ожидается: 1 сообщение (последнее)
+                Ожидается: 1 сообщение (самое новое), старые остаются на следующих страницах
                 """
-                from src.schemas import MessageResponse
+                newest = created_multiple_messages_in_dialog_1_2[-1]
 
-                get_messages_url = TestChats.get_messages_url(
-                    created_dialog_user1_user2.id
-                )
                 response = await auth_client_user_2.get(
-                    get_messages_url,
-                    params={
-                        "chat_type": ChatType.DIALOGS,
-                        "page": 1,
-                        "limit": 1,
-                    },
+                    TestChats.get_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS, "limit": 1},
                 )
-                data = HttpAssertions.assert_success_response(
-                    response=response, response_model=MessageResponse, is_list=True
+
+                page = HttpAssertions.assert_success_response(
+                    response=response, response_model=MessagesPageResponse
                 )
-                assert len(data) == 1
-                assert data[0].content == "Message 3 from user 1 to user 2!"
+                assert [message.id for message in page.items] == [newest.id]
+                assert page.has_more_before is True
+                assert page.has_more_after is False
 
             @pytest.mark.asyncio
             async def test_get_messages_dialog_wrong_type(
@@ -447,21 +440,15 @@ class TestChats:
                 )
 
             @pytest.mark.asyncio
-            async def test_get_messages_dialog_page_zero(
+            async def test_get_messages_dialog_limit_too_large(
                 self,
                 auth_client_user_2,
                 created_dialog_user1_user2,
             ):
-                """Тест: page=0 (невалидное значение)"""
-                get_messages_url = TestChats.get_messages_url(
-                    created_dialog_user1_user2.id
-                )
+                """Тест: limit больше 100 (невалидное значение)"""
                 response = await auth_client_user_2.get(
-                    get_messages_url,
-                    params={
-                        "chat_type": ChatType.DIALOGS,
-                        "page": 0,
-                    },
+                    TestChats.get_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS, "limit": 101},
                 )
                 HttpAssertions.assert_validation_error(response)
 
@@ -510,8 +497,8 @@ class TestChats:
                     get_messages_url, params={"chat_type": ChatType.GROUP}
                 )
                 data = HttpAssertions.assert_success_response(
-                    response=response, response_model=MessageResponse, is_list=True
-                )
+                    response=response, response_model=MessagesPageResponse
+                ).items
                 assert len(data) == 1
                 message = data[0]
                 assert message.content == "Hello from user 1 in group!"
@@ -524,30 +511,26 @@ class TestChats:
                     )
 
             @pytest.mark.asyncio
-            async def test_get_messages_group_with_pagination(
+            async def test_get_messages_group_before_oldest_is_empty(
                 self,
                 auth_client_user_2,
                 created_multiple_messages_in_group_1_2_3,
                 created_group_user1_user2_user3,
             ):
-                """Тест: получение сообщений с пагинацией (page=2, limit=3)"""
-                from src.schemas import MessageResponse
+                """Тест: before = самое старое сообщение -> пустая страница, старше ничего нет"""
+                oldest = created_multiple_messages_in_group_1_2_3[0]
 
-                get_messages_url = TestChats.get_messages_url(
-                    created_group_user1_user2_user3.id
-                )
                 response = await auth_client_user_2.get(
-                    get_messages_url,
-                    params={
-                        "chat_type": ChatType.GROUP,
-                        "page": 2,
-                        "limit": 3,
-                    },
+                    TestChats.get_messages_url(created_group_user1_user2_user3.id),
+                    params={"chat_type": ChatType.GROUP, "before": str(oldest.id)},
                 )
-                data = HttpAssertions.assert_success_response(
-                    response=response, response_model=MessageResponse, is_list=True
+
+                page = HttpAssertions.assert_success_response(
+                    response=response, response_model=MessagesPageResponse
                 )
-                assert len(data) == 0
+                assert page.items == []
+                assert page.has_more_before is False
+                assert page.has_more_after is True
 
             @pytest.mark.asyncio
             async def test_get_messages_group_with_limit_one(
@@ -558,26 +541,21 @@ class TestChats:
             ):
                 """
                 Тест: получение сообщений с limit=1
-                Ожидается: 1 сообщение (последнее)
+                Ожидается: 1 сообщение (самое новое), старые остаются на следующих страницах
                 """
-                from src.schemas import MessageResponse
+                newest = created_multiple_messages_in_group_1_2_3[-1]
 
-                get_messages_url = TestChats.get_messages_url(
-                    created_group_user1_user2_user3.id
-                )
                 response = await auth_client_user_2.get(
-                    get_messages_url,
-                    params={
-                        "chat_type": ChatType.GROUP,
-                        "page": 1,
-                        "limit": 1,
-                    },
+                    TestChats.get_messages_url(created_group_user1_user2_user3.id),
+                    params={"chat_type": ChatType.GROUP, "limit": 1},
                 )
-                data = HttpAssertions.assert_success_response(
-                    response=response, response_model=MessageResponse, is_list=True
+
+                page = HttpAssertions.assert_success_response(
+                    response=response, response_model=MessagesPageResponse
                 )
-                assert len(data) == 1
-                assert data[0].content == "Group message 3!"
+                assert [message.id for message in page.items] == [newest.id]
+                assert page.has_more_before is True
+                assert page.has_more_after is False
 
             @pytest.mark.asyncio
             async def test_get_messages_group_wrong_type(
@@ -617,21 +595,15 @@ class TestChats:
                 )
 
             @pytest.mark.asyncio
-            async def test_get_messages_group_page_zero(
+            async def test_get_messages_group_limit_too_large(
                 self,
                 auth_client_user_2,
                 created_group_user1_user2_user3,
             ):
-                """Тест: page=0 (невалидное значение)"""
-                get_messages_url = TestChats.get_messages_url(
-                    created_group_user1_user2_user3.id
-                )
+                """Тест: limit больше 100 (невалидное значение)"""
                 response = await auth_client_user_2.get(
-                    get_messages_url,
-                    params={
-                        "chat_type": ChatType.GROUP,
-                        "page": 0,
-                    },
+                    TestChats.get_messages_url(created_group_user1_user2_user3.id),
+                    params={"chat_type": ChatType.GROUP, "limit": 101},
                 )
                 HttpAssertions.assert_validation_error(response)
 
@@ -709,786 +681,6 @@ class TestChats:
                     response=response,
                     expected_message="Диалог не найден",
                 )
-
-    class TestCreateMessage:
-        """Тесты создания сообщений"""
-
-        class TestWithoutFile:
-            """Тесты создания сообщения без файла"""
-
-            class TestDialog:
-                """Тесты для диалогов"""
-
-                @pytest.mark.asyncio
-                async def test_create_text_message_in_dialog_success(
-                    self,
-                    auth_client_user_1,
-                    created_user_1,
-                    created_dialog_user1_user2,
-                    test_db,
-                ):
-                    """Тест: создание текстового сообщения в диалоге"""
-                    from src.crud import DialogCRUD
-                    from src.crud.messages import MessageCRUD
-
-                    chat_id = created_dialog_user1_user2.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.DIALOGS, chat_id=str(chat_id)
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    assert response.status_code == 200
-                    result = response.json()
-                    assert result["status"] == "created"
-                    assert "message_id" in result
-
-                    # Проверяем, что сообщение создано
-                    async for session in test_db.create_session():
-                        message = await MessageDatabaseAssertions.assert_message_exists(
-                            session=session,
-                            message_id=result["message_id"],
-                            sender_id=created_user_1.id,
-                            content=data["content"],
-                        )
-                        await DialogDatabaseAssertions.assert_last_message(
-                            session=session,
-                            dialog_id=chat_id,
-                            last_message_id=message.id,
-                        )
-
-                @pytest.mark.asyncio
-                async def test_create_text_message_with_reply_in_dialog_success(
-                    self,
-                    auth_client_user_1,
-                    created_dialog_user1_user2,
-                    created_message_in_dialog_1_2,
-                    test_db,
-                ):
-                    """Тест: создание сообщения с ответом на другое сообщение"""
-                    from src.crud import MessageCRUD
-
-                    chat_id = created_dialog_user1_user2.id
-                    reply_to_id = created_message_in_dialog_1_2.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.DIALOGS,
-                        chat_id=str(chat_id),
-                        reply_message_id=reply_to_id,
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    assert response.status_code == 200
-                    result = response.json()
-
-                    async for session in test_db.create_session():
-                        await MessageDatabaseAssertions.assert_reply_to_message(
-                            session=session,
-                            message_id=result["message_id"],
-                            reply_to_id=reply_to_id,
-                            content=data["content"],
-                        )
-
-                @pytest.mark.asyncio
-                async def test_create_message_with_sticker_in_dialog_success(
-                    self,
-                    auth_client_user_1,
-                    created_dialog_user1_user2,
-                    created_sticker,
-                    test_db,
-                ):
-                    """Тест: создание сообщения со стикером"""
-                    from src.crud.messages import MessageCRUD
-
-                    chat_id = created_dialog_user1_user2.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.DIALOGS,
-                        chat_id=str(chat_id),
-                        message_type=MessageType.STICKER,
-                        sticker_id=str(created_sticker.id),
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    assert response.status_code == 200
-                    result = response.json()
-                    async for session in test_db.create_session():
-                        await MessageDatabaseAssertions.assert_sticker_message(
-                            session=session,
-                            message_id=result["message_id"],
-                            sticker_id=created_sticker.id,
-                        )
-
-                @pytest.mark.asyncio
-                async def test_create_message_with_sticker_and_reply_in_dialog_success(
-                    self,
-                    auth_client_user_1,
-                    created_dialog_user1_user2,
-                    created_sticker,
-                    created_message_in_dialog_1_2,
-                    test_db,
-                ):
-                    """Тест: создание сообщения со стикером и ответом"""
-                    from src.crud.messages import MessageCRUD
-
-                    chat_id = created_dialog_user1_user2.id
-                    reply_to_id = created_message_in_dialog_1_2.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.DIALOGS,
-                        chat_id=str(chat_id),
-                        message_type=MessageType.STICKER,
-                        sticker_id=str(created_sticker.id),
-                        reply_message_id=reply_to_id,
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    assert response.status_code == 200
-                    result = response.json()
-
-                    async for session in test_db.create_session():
-                        await MessageDatabaseAssertions.assert_reply_to_message(
-                            session=session,
-                            message_id=result["message_id"],
-                            reply_to_id=reply_to_id,
-                            content=data["content"],
-                        )
-                        await MessageDatabaseAssertions.assert_sticker_message(
-                            session=session,
-                            message_id=result["message_id"],
-                            sticker_id=created_sticker.id,
-                        )
-
-                @pytest.mark.asyncio
-                async def test_create_message_in_dialog_not_member(
-                    self,
-                    auth_client_user_2,
-                    created_dialog_user1_user3,
-                ):
-                    """Тест: создание сообщения в диалоге, где пользователь не участник"""
-                    chat_id = created_dialog_user1_user3.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.DIALOGS, chat_id=str(chat_id)
-                    )
-                    response = await auth_client_user_2.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    HttpAssertions.assert_error_response(
-                        response=response,
-                        expected_message="Вы не являетесь участником данного диалога",
-                        expected_status=403,
-                    )
-
-            class TestGroup:
-                """Тесты для групп"""
-
-                @pytest.mark.asyncio
-                async def test_create_text_message_in_group_success(
-                    self,
-                    auth_client_user_1,
-                    created_user_1,
-                    created_group_user1_user2_user3,
-                    test_db,
-                ):
-                    """Тест: создание текстового сообщения в группе"""
-                    from src.crud import GroupCRUD
-                    from src.crud.messages import MessageCRUD
-
-                    chat_id = created_group_user1_user2_user3.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.GROUP, chat_id=str(chat_id)
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    assert response.status_code == 200
-                    result = response.json()
-                    assert result["status"] == "created"
-                    assert "message_id" in result
-
-                    # Проверяем, что сообщение создано
-                    async for session in test_db.create_session():
-                        message = await MessageDatabaseAssertions.assert_message_exists(
-                            session=session,
-                            message_id=result["message_id"],
-                            sender_id=created_user_1.id,
-                            content=data["content"],
-                        )
-                        await GroupDatabaseAssertions.assert_last_message(
-                            session=session,
-                            group_id=chat_id,
-                            last_message_id=message.id,
-                        )
-
-                @pytest.mark.asyncio
-                async def test_create_text_message_with_reply_in_group_success(
-                    self,
-                    auth_client_user_1,
-                    created_group_user1_user2_user3,
-                    created_message_in_group_1_2_3,
-                    test_db,
-                ):
-                    """Тест: создание сообщения с ответом на другое сообщение"""
-                    from src.crud import MessageCRUD
-
-                    chat_id = created_group_user1_user2_user3.id
-                    reply_to_id = created_message_in_group_1_2_3.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.GROUP,
-                        chat_id=str(chat_id),
-                        reply_message_id=reply_to_id,
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    assert response.status_code == 200
-                    result = response.json()
-
-                    # Проверяем reply_to_id
-                    async for session in test_db.create_session():
-                        await MessageDatabaseAssertions.assert_reply_to_message(
-                            session=session,
-                            message_id=result["message_id"],
-                            reply_to_id=reply_to_id,
-                            content=data["content"],
-                        )
-
-                @pytest.mark.asyncio
-                async def test_create_message_with_sticker_in_group_success(
-                    self,
-                    auth_client_user_1,
-                    created_group_user1_user2_user3,
-                    created_sticker,
-                    test_db,
-                ):
-                    """Тест: создание сообщения со стикером"""
-                    from src.crud.messages import MessageCRUD
-
-                    chat_id = created_group_user1_user2_user3.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.GROUP,
-                        chat_id=str(chat_id),
-                        message_type=MessageType.STICKER,
-                        sticker_id=str(created_sticker.id),
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    assert response.status_code == 200
-                    result = response.json()
-                    async for session in test_db.create_session():
-                        await MessageDatabaseAssertions.assert_sticker_message(
-                            session=session,
-                            message_id=result["message_id"],
-                            sticker_id=created_sticker.id,
-                        )
-
-                @pytest.mark.asyncio
-                async def test_create_message_with_sticker_and_reply_in_group_success(
-                    self,
-                    auth_client_user_1,
-                    created_group_user1_user2_user3,
-                    created_sticker,
-                    created_message_in_group_1_2_3,
-                    test_db,
-                ):
-                    """Тест: создание сообщения со стикером и ответом"""
-                    from src.crud.messages import MessageCRUD
-
-                    chat_id = created_group_user1_user2_user3.id
-                    reply_to_id = created_message_in_group_1_2_3.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.GROUP,
-                        chat_id=str(chat_id),
-                        message_type=MessageType.STICKER,
-                        sticker_id=str(created_sticker.id),
-                        reply_message_id=reply_to_id,
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    assert response.status_code == 200
-                    result = response.json()
-
-                    async for session in test_db.create_session():
-                        await MessageDatabaseAssertions.assert_reply_to_message(
-                            session=session,
-                            message_id=result["message_id"],
-                            reply_to_id=reply_to_id,
-                            content=data["content"],
-                        )
-                        await MessageDatabaseAssertions.assert_sticker_message(
-                            session=session,
-                            message_id=result["message_id"],
-                            sticker_id=created_sticker.id,
-                        )
-
-                @pytest.mark.asyncio
-                async def test_create_message_in_group_not_member(
-                    self,
-                    auth_client_user_2,
-                    created_group_user1_user3,
-                ):
-                    """Тест: создание сообщения в группе, где пользователь не участник"""
-                    chat_id = created_group_user1_user3.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.GROUP, chat_id=str(chat_id)
-                    )
-                    response = await auth_client_user_2.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    HttpAssertions.assert_error_response(
-                        response=response,
-                        expected_message="Вы не являетесь участником группы",
-                        expected_status=403,
-                    )
-
-            class TestCommon:
-                """Общие тесты для всех чатов"""
-
-                @pytest.mark.asyncio
-                async def test_create_message_unauthorized(
-                    self,
-                    client,
-                    created_dialog_user1_user2,
-                ):
-                    """Тест: создание сообщения без авторизации"""
-                    chat_id = created_dialog_user1_user2.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.DIALOGS, chat_id=str(chat_id)
-                    )
-                    response = await client.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    HttpAssertions.assert_unauthorized_error(
-                        response=response,
-                        expected_message="Вы не авторизованы! Войдите пожалуйста в аккаунт",
-                    )
-
-                @pytest.mark.asyncio
-                async def test_create_message_invalid_token(
-                    self,
-                    client,
-                    created_dialog_user1_user2,
-                ):
-                    """Тест: создание сообщения с невалидным токеном"""
-                    client.headers["Authorization"] = "Bearer invalid_token"
-                    chat_id = created_dialog_user1_user2.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.DIALOGS, chat_id=str(chat_id)
-                    )
-                    response = await client.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    HttpAssertions.assert_unauthorized_error(
-                        response=response,
-                        expected_message="Невалидный токен",
-                    )
-
-                @pytest.mark.asyncio
-                async def test_create_message_non_existent_chat(
-                    self,
-                    auth_client_user_1,
-                ):
-                    """Тест: создание сообщения в несуществующем чате"""
-                    chat_id = uuid4()
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.DIALOGS, chat_id=str(chat_id)
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    HttpAssertions.assert_not_found_error(
-                        response=response,
-                        expected_message="Диалог не найден",
-                    )
-
-                @pytest.mark.asyncio
-                async def test_create_message_text_without_content(
-                    self,
-                    auth_client_user_1,
-                    created_dialog_user1_user2,
-                ):
-                    """Тест: создание текстового сообщения без content"""
-                    chat_id = created_dialog_user1_user2.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.DIALOGS, chat_id=str(chat_id), content=None
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    HttpAssertions.assert_validation_error(
-                        response=response,
-                        expected_message="Для типа сообщения text, необходимо указать данные content",
-                    )
-
-                @pytest.mark.asyncio
-                async def test_create_message_sticker_without_sticker_id(
-                    self,
-                    auth_client_user_1,
-                    created_dialog_user1_user2,
-                ):
-                    """Тест: создание сообщения со стикером без sticker_id"""
-                    chat_id = created_dialog_user1_user2.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.DIALOGS,
-                        chat_id=str(chat_id),
-                        message_type=MessageType.STICKER,
-                        sticker_id=None,
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    HttpAssertions.assert_validation_error(
-                        response=response,
-                        expected_message="Для типа сообщения sticker, необходимо указать данные sticker_id",
-                    )
-
-                @pytest.mark.asyncio
-                async def test_create_message_file_without_file_url(
-                    self,
-                    auth_client_user_1,
-                    created_dialog_user1_user2,
-                ):
-                    """Тест: создание сообщения типа file без file_url"""
-                    chat_id = created_dialog_user1_user2.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.DIALOGS,
-                        chat_id=str(chat_id),
-                        message_type=MessageType.FILE,
-                        file_url=None,
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    HttpAssertions.assert_validation_error(
-                        response=response,
-                        expected_message="Для типа сообщения file, необходимо указать данные message_file",
-                    )
-
-                @pytest.mark.asyncio
-                async def test_create_message_with_non_existent_reply(
-                    self,
-                    auth_client_user_1,
-                    created_dialog_user1_user2,
-                ):
-                    """Тест: создание сообщения с несуществующим reply_message_id"""
-                    chat_id = created_dialog_user1_user2.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.DIALOGS,
-                        chat_id=str(chat_id),
-                        reply_message_id=str(uuid4()),
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    HttpAssertions.assert_not_found_error(
-                        response=response,
-                        expected_message="Сообщение не найдено",
-                    )
-
-                @pytest.mark.asyncio
-                async def test_create_message_with_non_existent_sticker(
-                    self,
-                    auth_client_user_1,
-                    created_dialog_user1_user2,
-                ):
-                    """Тест: создание сообщения с несуществующим sticker_id"""
-                    chat_id = created_dialog_user1_user2.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.DIALOGS,
-                        chat_id=str(chat_id),
-                        message_type=MessageType.STICKER,
-                        sticker_id=str(uuid4()),
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    HttpAssertions.assert_not_found_error(
-                        response=response,
-                        expected_message="Стикер не найден",
-                    )
-
-                @pytest.mark.asyncio
-                async def test_create_message_with_future_timestamp(
-                    self,
-                    auth_client_user_1,
-                    created_dialog_user1_user2,
-                ):
-                    """Тест: создание сообщения с датой в будущем"""
-                    from datetime import datetime, timedelta
-
-                    future_time = datetime.now() + timedelta(days=1)
-                    chat_id = created_dialog_user1_user2.id
-
-                    data = MessagesDataFactory.create_message_data(
-                        chat_type=ChatType.DIALOGS,
-                        chat_id=str(chat_id),
-                        created_at=future_time,
-                    )
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                    )
-                    HttpAssertions.assert_error_response(
-                        response=response,
-                        expected_message="Дата сообщения не может быть в будущем",
-                        expected_status=400,
-                    )
-
-        class TestWithFile:
-            """Тесты создания сообщения с файлом"""
-
-            base_path = Path(__file__).parent.parent.parent / "test_media"
-
-            @pytest.mark.asyncio
-            async def test_create_file_message_with_file_success(
-                self,
-                created_user_1,
-                auth_client_user_1,
-                created_dialog_user1_user2,
-                test_text_file,
-                test_db,
-            ):
-                """Тест: создание сообщения с типом FILE и файлом text/plain"""
-                chat_id = created_dialog_user1_user2.id
-                data = MessagesDataFactory.create_message_data(
-                    chat_type=ChatType.DIALOGS,
-                    chat_id=str(chat_id),
-                    message_type=MessageType.FILE,
-                    content=None,
-                )
-
-                with open(test_text_file, "rb") as f:
-                    files = {"message_file": ("test.txt", f, "text/plain")}
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                        files=files,
-                    )
-                assert response.status_code == 200
-                result = response.json()
-
-                async for session in test_db.create_session():
-                    message = await MessageDatabaseAssertions.assert_message_exists(
-                        session=session,
-                        message_id=result["message_id"],
-                        sender_id=created_user_1.id,
-                    )
-                    assert message.type == MessageType.FILE
-                    assert message.file_url is not None
-
-                    # Проверяем, что файл сохранен и удаляем его
-                    FilesAssertions.assert_file_exists_and_delete(
-                        file_path=str(message.file_url), chat_id=chat_id
-                    )
-
-            @pytest.mark.asyncio
-            async def test_create_image_message_with_file_success(
-                self,
-                created_user_1,
-                auth_client_user_1,
-                created_dialog_user1_user2,
-                test_image_file,
-                test_db,
-            ):
-                """Тест: создание сообщения с типом IMAGE и файлом image/jpg"""
-                chat_id = created_dialog_user1_user2.id
-
-                data = MessagesDataFactory.create_message_data(
-                    chat_type=ChatType.DIALOGS,
-                    chat_id=str(chat_id),
-                    message_type=MessageType.IMAGE,
-                    content=None,
-                )
-                with open(test_image_file, "rb") as f:
-                    files = {"message_file": ("test.jpg", f, "image/jpeg")}
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                        files=files,
-                    )
-                assert response.status_code == 200
-                result = response.json()
-
-                async for session in test_db.create_session():
-                    message = await MessageDatabaseAssertions.assert_message_exists(
-                        session=session,
-                        message_id=result["message_id"],
-                        sender_id=created_user_1.id,
-                    )
-                    assert message.type == MessageType.IMAGE
-                    assert message.file_url is not None
-
-                    # Проверяем, что файл сохранен и удаляем его
-                    FilesAssertions.assert_file_exists_and_delete(
-                        file_path=str(message.file_url), chat_id=chat_id
-                    )
-
-            @pytest.mark.asyncio
-            async def test_create_voice_message_with_file_success(
-                self,
-                created_user_1,
-                auth_client_user_1,
-                created_dialog_user1_user2,
-                test_audio_file,
-                test_db,
-            ):
-                """Тест: создание сообщения с типом VOICE и файлом audio/mpeg"""
-                chat_id = created_dialog_user1_user2.id
-                data = MessagesDataFactory.create_message_data(
-                    chat_type=ChatType.DIALOGS,
-                    chat_id=str(chat_id),
-                    message_type=MessageType.VOICE,
-                    content=None,
-                )
-
-                with open(test_audio_file, "rb") as f:
-                    files = {"message_file": ("test.mp3", f, "audio/mpeg")}
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                        files=files,
-                    )
-
-                HttpAssertions.assert_success_response(response, dict, 200)
-                result = response.json()
-
-                async for session in test_db.create_session():
-                    message = await MessageDatabaseAssertions.assert_message_exists(
-                        session=session,
-                        message_id=result["message_id"],
-                        sender_id=created_user_1.id,
-                    )
-                    assert message.type == MessageType.VOICE
-                    assert message.file_url is not None
-
-                    # Проверяем, что файл сохранен и удаляем его
-                    FilesAssertions.assert_file_exists_and_delete(
-                        file_path=str(message.file_url), chat_id=chat_id
-                    )
-
-            @pytest.mark.asyncio
-            async def test_create_text_message_with_file_wrong_type(
-                self,
-                auth_client_user_1,
-                created_dialog_user1_user2,
-                test_text_file,
-            ):
-                """Тест: создание сообщения с типом TEXT, но с файлом"""
-                chat_id = created_dialog_user1_user2.id
-
-                data = MessagesDataFactory.create_message_data(
-                    chat_type=ChatType.DIALOGS,
-                    chat_id=str(chat_id),
-                )
-                with open(test_text_file, "rb") as f:
-                    files = {"message_file": ("test.txt", f, "text/plain")}
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                        files=files,
-                    )
-                HttpAssertions.assert_error_response(
-                    response=response,
-                    expected_message="Для типа сообщения text, не подходит тип файла text/plain",
-                    expected_status=415,
-                )
-
-            @pytest.mark.asyncio
-            async def test_create_image_message_with_file_wrong_type(
-                self,
-                auth_client_user_1,
-                created_dialog_user1_user2,
-                test_text_file,
-            ):
-                """Тест: создание сообщения с типом IMAGE, но с txt файлом"""
-                chat_id = created_dialog_user1_user2.id
-
-                data = MessagesDataFactory.create_message_data(
-                    chat_type=ChatType.DIALOGS,
-                    chat_id=str(chat_id),
-                    message_type=MessageType.IMAGE,
-                )
-
-                with open(test_text_file, "rb") as f:
-                    files = {"message_file": ("test.txt", f, "text/plain")}
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                        files=files,
-                    )
-
-                HttpAssertions.assert_error_response(
-                    response=response,
-                    expected_message="Для типа сообщения image, не подходит тип файла text/plain",
-                    expected_status=415,
-                )
-
-            @pytest.mark.asyncio
-            async def test_create_message_file_without_file_url(
-                self,
-                test_text_file,
-                created_user_1,
-                auth_client_user_1,
-                created_dialog_user1_user2,
-            ):
-                """Тест: создание сообщения с типом file без file_url
-                Ожидается успех, т.к file_url добавиться автоматически
-                """
-                chat_id = created_dialog_user1_user2.id
-
-                data = MessagesDataFactory.create_message_data(
-                    chat_type=ChatType.DIALOGS,
-                    chat_id=str(chat_id),
-                    message_type=MessageType.FILE,
-                    file_url=None,
-                )
-                with open(test_text_file, "rb") as f:
-                    files = {"message_file": ("test.txt", f, "text/plain")}
-                    response = await auth_client_user_1.post(
-                        TestChats.create_message_url,
-                        data=data,
-                        files=files,
-                    )
-                assert response.status_code == 200
-                # Удаляем
-                FileFactory.cleanup_test_messages_files(chat_id)
 
     class TestGetChatMedia:
         """Тесты получения медиа-файлов чата"""
@@ -1629,14 +821,25 @@ class TestChats:
             """Тесты для диалогов"""
 
             @pytest.mark.asyncio
-            async def test_get_dialog_media_stub(
+            async def test_get_dialog_media_empty(
                 self,
                 auth_client_user_2,
                 created_dialog_user1_user2,
             ):
-                """Заглушка: получение медиа диалога"""
-                # TODO: реализовать, когда будет логика медиа в диалогах
-                pass
+                """Тест: медиа диалога пока не реализованы - всегда пустой список
+
+                TODO: когда появится логика медиа в диалогах, заменить на реальные проверки
+                """
+                from src.schemas import MediaResponse
+
+                response = await auth_client_user_2.get(
+                    TestChats.get_media_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS, "type": "image"},
+                )
+                data = HttpAssertions.assert_success_response(response, MediaResponse)
+
+                assert data.total == 0
+                assert data.items == []
 
         class TestCommon:
             """Общие тесты для всех чатов"""
@@ -1672,4 +875,1073 @@ class TestChats:
                 HttpAssertions.assert_unauthorized_error(
                     response=response,
                     expected_message="Вы не авторизованы! Войдите пожалуйста в аккаунт",
+                )
+
+    class TestDeleteChatMessages:
+        """Тесты удаления всех сообщений чата (эндпоинт для разработчиков)"""
+
+        class TestGroup:
+            """Очистка группы (только админ)"""
+
+            @pytest.mark.asyncio
+            async def test_admin_clears_group(
+                self,
+                auth_client_user_1,
+                created_multiple_messages_in_group_1_2_3,
+                created_group_user1_user2_user3,
+                test_db,
+            ):
+                """Тест: админ удаляет все сообщения группы, сама группа остаётся"""
+                group_id = created_group_user1_user2_user3.id
+
+                response = await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(group_id),
+                    params={"chat_type": ChatType.GROUP},
+                )
+
+                result = HttpAssertions.assert_success_response(
+                    response, DeleteChatMessagesResponse
+                )
+                assert result.chat_id == group_id
+                assert result.chat_type == ChatType.GROUP
+                assert result.deleted_messages == 3
+                async for session in test_db.create_session():
+                    await MessageDatabaseAssertions.assert_messages_count(
+                        session, 0, group_id=group_id
+                    )
+                    await GroupDatabaseAssertions.assert_group_exists(
+                        session, group_id, "Test Group", created_group_user1_user2_user3.created_by
+                    )
+                    await GroupDatabaseAssertions.assert_no_last_message(session, group_id)
+
+            @pytest.mark.asyncio
+            async def test_non_creator_admin_can_clear_group(
+                self,
+                auth_client_user_2,
+                created_user_1,
+                group_with_roles,
+                test_db,
+            ):
+                """Тест: назначенный админ (не создатель) тоже может очистить группу"""
+                await create_message(test_db, created_user_1, group=group_with_roles)
+
+                response = await auth_client_user_2.delete(
+                    TestChats.delete_messages_url(group_with_roles.id),
+                    params={"chat_type": ChatType.GROUP},
+                )
+
+                result = HttpAssertions.assert_success_response(
+                    response, DeleteChatMessagesResponse
+                )
+                assert result.deleted_messages == 1
+
+            @pytest.mark.asyncio
+            async def test_member_cannot_clear_group(
+                self,
+                auth_client_user_2,
+                created_multiple_messages_in_group_1_2_3,
+                created_group_user1_user2_user3,
+                test_db,
+            ):
+                """Тест: обычный участник не может очистить группу -> 403, сообщения остаются"""
+                group_id = created_group_user1_user2_user3.id
+
+                response = await auth_client_user_2.delete(
+                    TestChats.delete_messages_url(group_id),
+                    params={"chat_type": ChatType.GROUP},
+                )
+
+                HttpAssertions.assert_error_response(
+                    response, "Только администратор группы может выполнять это действие", 403
+                )
+                async for session in test_db.create_session():
+                    await MessageDatabaseAssertions.assert_messages_count(
+                        session, 3, group_id=group_id
+                    )
+
+            @pytest.mark.asyncio
+            async def test_not_a_member_cannot_clear_group(
+                self, auth_client_user_2, created_group_user1_user3
+            ):
+                """Тест: не участник группы не может её очистить -> 403"""
+                response = await auth_client_user_2.delete(
+                    TestChats.delete_messages_url(created_group_user1_user3.id),
+                    params={"chat_type": ChatType.GROUP},
+                )
+
+                HttpAssertions.assert_error_response(
+                    response, "Только администратор группы может выполнять это действие", 403
+                )
+
+            @pytest.mark.asyncio
+            async def test_group_not_found(self, auth_client_user_1):
+                """Тест: несуществующая группа -> 404"""
+                response = await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(uuid4()),
+                    params={"chat_type": ChatType.GROUP},
+                )
+
+                HttpAssertions.assert_not_found_error(response, "Группа не найдена")
+
+        class TestDialog:
+            """Очистка диалога (любой из двух собеседников)"""
+
+            @pytest.mark.asyncio
+            @pytest.mark.parametrize("first_is_sender", [True, False])
+            async def test_interlocutor_clears_dialog(
+                self,
+                first_is_sender,
+                auth_client_user_1,
+                auth_client_user_2,
+                created_multiple_messages_in_dialog_1_2,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: любой из собеседников удаляет все сообщения диалога, диалог остаётся"""
+                client = auth_client_user_1 if first_is_sender else auth_client_user_2
+                dialog_id = created_dialog_user1_user2.id
+
+                response = await client.delete(
+                    TestChats.delete_messages_url(dialog_id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                result = HttpAssertions.assert_success_response(
+                    response, DeleteChatMessagesResponse
+                )
+                assert result.chat_id == dialog_id
+                assert result.chat_type == ChatType.DIALOGS
+                assert result.deleted_messages == 3
+                async for session in test_db.create_session():
+                    await MessageDatabaseAssertions.assert_messages_count(
+                        session, 0, dialog_id=dialog_id
+                    )
+                    await DialogDatabaseAssertions.assert_no_last_message(session, dialog_id)
+
+            @pytest.mark.asyncio
+            async def test_not_an_interlocutor_cannot_clear_dialog(
+                self,
+                auth_client_user_3,
+                created_multiple_messages_in_dialog_1_2,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: посторонний не может очистить чужой диалог -> 403, сообщения остаются"""
+                response = await auth_client_user_3.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                HttpAssertions.assert_error_response(
+                    response, "Вы не являетесь участником данного диалога", 403
+                )
+                async for session in test_db.create_session():
+                    await MessageDatabaseAssertions.assert_messages_count(
+                        session, 3, dialog_id=created_dialog_user1_user2.id
+                    )
+
+            @pytest.mark.asyncio
+            async def test_dialog_not_found(self, auth_client_user_1):
+                """Тест: несуществующий диалог -> 404"""
+                response = await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(uuid4()),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                HttpAssertions.assert_not_found_error(response, "Диалог не найден")
+
+        class TestWhatIsDeleted:
+            """Что именно удаляется при очистке чата"""
+
+            @pytest.mark.asyncio
+            async def test_empty_chat(
+                self, auth_client_user_1, created_dialog_user1_user2
+            ):
+                """Тест: очистка пустого чата -> 200, удалено 0 сообщений"""
+                response = await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                result = HttpAssertions.assert_success_response(
+                    response, DeleteChatMessagesResponse
+                )
+                assert result.deleted_messages == 0
+
+            @pytest.mark.asyncio
+            async def test_statuses_are_deleted(
+                self,
+                auth_client_user_1,
+                created_multiple_messages_in_dialog_1_2,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: вместе с сообщениями удаляются статусы чтения"""
+                await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                async for session in test_db.create_session():
+                    for message in created_multiple_messages_in_dialog_1_2:
+                        await MessageDatabaseAssertions.assert_no_message_statuses(
+                            session, message.id
+                        )
+
+            @pytest.mark.asyncio
+            async def test_files_are_deleted(
+                self,
+                auth_client_user_1,
+                created_user_1,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: все файлы чата удаляются из хранилища"""
+                chat_id = created_dialog_user1_user2.id
+                for name in ("first", "second"):
+                    file_url = FileFactory.create_stored_file(
+                        f"user_files/chats/{chat_id}/file/uuid_{name}.txt"
+                    )
+                    await create_message(
+                        test_db,
+                        created_user_1,
+                        dialog=created_dialog_user1_user2,
+                        content=None,
+                        message_type=MessageType.FILE,
+                        file_url=file_url,
+                    )
+
+                response = await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(chat_id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                result = HttpAssertions.assert_success_response(
+                    response, DeleteChatMessagesResponse
+                )
+                assert result.deleted_messages == 2
+                FilesAssertions.assert_chat_files_dir_not_exists(chat_id)
+
+            @pytest.mark.asyncio
+            async def test_other_chats_are_not_affected(
+                self,
+                auth_client_user_1,
+                created_user_1,
+                created_dialog_user1_user2,
+                created_dialog_user1_user3,
+                test_db,
+            ):
+                """Тест: сообщения и файлы другого чата остаются нетронутыми"""
+                other_chat_id = created_dialog_user1_user3.id
+                other_file = FileFactory.create_stored_file(
+                    f"user_files/chats/{other_chat_id}/file/uuid_keep.txt"
+                )
+                await create_message(test_db, created_user_1, dialog=created_dialog_user1_user2)
+                other_message = await create_message(
+                    test_db,
+                    created_user_1,
+                    dialog=created_dialog_user1_user3,
+                    content=None,
+                    message_type=MessageType.FILE,
+                    file_url=other_file,
+                )
+
+                await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                async for session in test_db.create_session():
+                    await MessageDatabaseAssertions.assert_messages_count(
+                        session, 1, dialog_id=other_chat_id
+                    )
+                    await DialogDatabaseAssertions.assert_last_message(
+                        session, other_chat_id, other_message.id
+                    )
+                FilesAssertions.assert_file_exists_and_delete(other_file, other_chat_id)
+                
+            @pytest.mark.asyncio
+            async def test_chat_messages_are_empty_after_clearing(
+                self,
+                auth_client_user_1,
+                created_multiple_messages_in_dialog_1_2,
+                created_dialog_user1_user2,
+            ):
+                """Тест: после очистки история чата пуста"""
+                await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                response = await auth_client_user_1.get(
+                    TestChats.get_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                page = HttpAssertions.assert_success_response(
+                    response, MessagesPageResponse
+                )
+                assert page.items == []
+                assert page.has_more_before is False
+
+            @pytest.mark.asyncio
+            async def test_chat_is_usable_after_clearing(
+                self,
+                auth_client_user_1,
+                created_multiple_messages_in_dialog_1_2,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: после очистки в чат можно снова писать, новое сообщение становится последним"""
+                from tests.fixtures.data import MessagesDataFactory
+
+                await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+                data = MessagesDataFactory.create_message_data(
+                    chat_type=ChatType.DIALOGS,
+                    chat_id=str(created_dialog_user1_user2.id),
+                )
+
+                response = await auth_client_user_1.post(
+                    url_builder.messages("create", "dev"), data=data
+                )
+
+                new_message = HttpAssertions.assert_success_response(
+                    response, MessageResponse
+                )
+                async for session in test_db.create_session():
+                    await DialogDatabaseAssertions.assert_last_message(
+                        session, created_dialog_user1_user2.id, new_message.id
+                    )
+
+        class TestErrors:
+            """Ошибки запроса"""
+
+            @pytest.mark.asyncio
+            async def test_chat_type_is_required(
+                self, auth_client_user_1, created_dialog_user1_user2
+            ):
+                """Тест: без chat_type -> 422"""
+                response = await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id)
+                )
+
+                HttpAssertions.assert_validation_error(response)
+
+            @pytest.mark.asyncio
+            async def test_invalid_chat_type(
+                self, auth_client_user_1, created_dialog_user1_user2
+            ):
+                """Тест: неизвестный chat_type -> 422"""
+                response = await auth_client_user_1.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": "channel"},
+                )
+
+                HttpAssertions.assert_validation_error(response)
+
+            @pytest.mark.asyncio
+            async def test_invalid_chat_id(self, auth_client_user_1):
+                """Тест: chat_id не UUID -> 422"""
+                response = await auth_client_user_1.delete(
+                    url_builder.chats("not-a-uuid", "messages", "dev"),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                HttpAssertions.assert_validation_error(response)
+
+            @pytest.mark.asyncio
+            async def test_unauthorized(self, client, created_dialog_user1_user2):
+                """Тест: без авторизации -> 401"""
+                response = await client.delete(
+                    TestChats.delete_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS},
+                )
+
+                HttpAssertions.assert_unauthorized_error(
+                    response, "Вы не авторизованы! Войдите пожалуйста в аккаунт"
+                )
+
+    class TestGetMessagesCursor:
+        """Тесты курсорной пагинации сообщений чата (before / after / around)"""
+
+        @staticmethod
+        async def create_history(test_db, sender, count: int = 10, **chat):
+            """История чата: count сообщений m0 (самое старое) ... m{count-1} (самое новое)"""
+            start = datetime.now() - timedelta(minutes=count + 1)
+            return [
+                await create_message(
+                    test_db,
+                    sender,
+                    content=f"m{i}",
+                    created_at=start + timedelta(minutes=i),
+                    **chat,
+                )
+                for i in range(count)
+            ]
+
+        @staticmethod
+        async def get_page(client, chat_id, chat_type, **params):
+            """GET сообщений чата, возвращает страницу (MessagesPageResponse)"""
+            response = await client.get(
+                TestChats.get_messages_url(chat_id),
+                params={"chat_type": chat_type, **{k: str(v) for k, v in params.items()}},
+            )
+            return HttpAssertions.assert_success_response(
+                response=response, response_model=MessagesPageResponse
+            )
+
+        @staticmethod
+        def contents(page) -> list[str]:
+            return [message.content for message in page.items]
+
+        class TestLatest:
+            """Без курсора: самые новые сообщения"""
+
+            @pytest.mark.asyncio
+            async def test_latest_messages_newest_first(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: без курсора приходят самые новые сообщения, от новых к старым"""
+                await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, dialog=created_dialog_user1_user2
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2, created_dialog_user1_user2.id, "dialog", limit=4
+                )
+
+                assert TestChats.TestGetMessagesCursor.contents(page) == ["m9", "m8", "m7", "m6"]
+                assert page.has_more_before is True
+                assert page.has_more_after is False
+
+            @pytest.mark.asyncio
+            async def test_limit_bigger_than_history(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: limit больше истории -> вся история, старше ничего нет"""
+                await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, dialog=created_dialog_user1_user2
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2, created_dialog_user1_user2.id, "dialog", limit=50
+                )
+
+                assert len(page.items) == 10
+                assert page.has_more_before is False
+                assert page.has_more_after is False
+
+            @pytest.mark.asyncio
+            async def test_limit_equals_history_size(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: limit ровно равен числу сообщений -> has_more_before=False"""
+                await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, count=5, dialog=created_dialog_user1_user2
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2, created_dialog_user1_user2.id, "dialog", limit=5
+                )
+
+                assert len(page.items) == 5
+                assert page.has_more_before is False
+
+            @pytest.mark.asyncio
+            async def test_empty_chat(
+                self, auth_client_user_2, created_dialog_user1_user2
+            ):
+                """Тест: пустой чат -> пустая страница без признаков продолжения"""
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2, created_dialog_user1_user2.id, "dialog"
+                )
+
+                assert page.items == []
+                assert page.has_more_before is False
+                assert page.has_more_after is False
+
+            @pytest.mark.asyncio
+            async def test_other_chats_messages_are_not_returned(
+                self,
+                auth_client_user_2,
+                created_user_1,
+                created_dialog_user1_user2,
+                created_dialog_user1_user3,
+                test_db,
+            ):
+                """Тест: в странице только сообщения запрошенного чата"""
+                await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, count=3, dialog=created_dialog_user1_user2
+                )
+                await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, count=4, dialog=created_dialog_user1_user3
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2, created_dialog_user1_user2.id, "dialog"
+                )
+
+                assert len(page.items) == 3
+
+        class TestBefore:
+            """Курсор before: сообщения старше указанного (подгрузка вверх)"""
+
+            @pytest.mark.asyncio
+            async def test_before_returns_older_messages(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: before=m6, limit=3 -> m5, m4, m3 (без самого m6)"""
+                history = await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, dialog=created_dialog_user1_user2
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2,
+                    created_dialog_user1_user2.id,
+                    "dialog",
+                    before=history[6].id,
+                    limit=3,
+                )
+
+                assert TestChats.TestGetMessagesCursor.contents(page) == ["m5", "m4", "m3"]
+                assert page.has_more_before is True
+                assert page.has_more_after is True
+
+            @pytest.mark.asyncio
+            async def test_before_reaches_the_start_of_history(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: до начала истории осталось меньше limit -> has_more_before=False"""
+                history = await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, dialog=created_dialog_user1_user2
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2,
+                    created_dialog_user1_user2.id,
+                    "dialog",
+                    before=history[1].id,
+                    limit=5,
+                )
+
+                assert TestChats.TestGetMessagesCursor.contents(page) == ["m0"]
+                assert page.has_more_before is False
+
+            @pytest.mark.asyncio
+            async def test_walk_through_whole_history(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: постраничный обход before-курсором даёт всю историю без дублей и пропусков"""
+                await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, dialog=created_dialog_user1_user2
+                )
+                chat_id = created_dialog_user1_user2.id
+                collected = []
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2, chat_id, "dialog", limit=3
+                )
+                collected += TestChats.TestGetMessagesCursor.contents(page)
+                while page.has_more_before:
+                    page = await TestChats.TestGetMessagesCursor.get_page(
+                        auth_client_user_2,
+                        chat_id,
+                        "dialog",
+                        before=page.items[-1].id,
+                        limit=3,
+                    )
+                    collected += TestChats.TestGetMessagesCursor.contents(page)
+
+                assert collected == [f"m{i}" for i in range(9, -1, -1)]
+
+            @pytest.mark.asyncio
+            async def test_messages_with_the_same_time_are_not_lost(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: сообщения с одинаковым created_at не теряются и не дублируются между страницами"""
+                same_time = datetime.now() - timedelta(minutes=5)
+                created = [
+                    await create_message(
+                        test_db,
+                        created_user_1,
+                        dialog=created_dialog_user1_user2,
+                        content=f"same{i}",
+                        created_at=same_time,
+                    )
+                    for i in range(7)
+                ]
+                chat_id = created_dialog_user1_user2.id
+                collected = []
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2, chat_id, "dialog", limit=2
+                )
+                collected += [m.id for m in page.items]
+                while page.has_more_before:
+                    page = await TestChats.TestGetMessagesCursor.get_page(
+                        auth_client_user_2,
+                        chat_id,
+                        "dialog",
+                        before=page.items[-1].id,
+                        limit=2,
+                    )
+                    collected += [m.id for m in page.items]
+
+                assert len(collected) == len(set(collected)) == 7
+                assert set(collected) == {message.id for message in created}
+
+        class TestAfter:
+            """Курсор after: сообщения новее указанного (подгрузка вниз)"""
+
+            @pytest.mark.asyncio
+            async def test_after_returns_newer_messages_newest_first(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: after=m3, limit=3 -> ближайшие новее m3 (m4, m5, m6), но отдаются от новых к старым"""
+                history = await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, dialog=created_dialog_user1_user2
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2,
+                    created_dialog_user1_user2.id,
+                    "dialog",
+                    after=history[3].id,
+                    limit=3,
+                )
+
+                assert TestChats.TestGetMessagesCursor.contents(page) == ["m6", "m5", "m4"]
+                assert page.has_more_before is True
+                assert page.has_more_after is True
+
+            @pytest.mark.asyncio
+            async def test_after_reaches_the_latest_message(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: до конца истории осталось меньше limit -> has_more_after=False"""
+                history = await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, dialog=created_dialog_user1_user2
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2,
+                    created_dialog_user1_user2.id,
+                    "dialog",
+                    after=history[7].id,
+                    limit=5,
+                )
+
+                assert TestChats.TestGetMessagesCursor.contents(page) == ["m9", "m8"]
+                assert page.has_more_after is False
+
+            @pytest.mark.asyncio
+            async def test_after_the_latest_message_is_empty(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: after = самое новое сообщение -> пустая страница"""
+                history = await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, dialog=created_dialog_user1_user2
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2,
+                    created_dialog_user1_user2.id,
+                    "dialog",
+                    after=history[9].id,
+                )
+
+                assert page.items == []
+                assert page.has_more_after is False
+
+        class TestAround:
+            """Курсор around: окно вокруг сообщения (прыжок к ответному сообщению)"""
+
+            @pytest.mark.asyncio
+            async def test_around_in_the_middle(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: around=m5, limit=5 -> m7, m6, m5, m4, m3 (2 новее, само сообщение, 2 старше)"""
+                history = await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, dialog=created_dialog_user1_user2
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2,
+                    created_dialog_user1_user2.id,
+                    "dialog",
+                    around=history[5].id,
+                    limit=5,
+                )
+
+                assert TestChats.TestGetMessagesCursor.contents(page) == [
+                    "m7",
+                    "m6",
+                    "m5",
+                    "m4",
+                    "m3",
+                ]
+                assert page.has_more_before is True
+                assert page.has_more_after is True
+
+            @pytest.mark.asyncio
+            async def test_around_even_limit(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: чётный limit - старых на одно сообщение больше, чем новых, всего ровно limit"""
+                history = await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, dialog=created_dialog_user1_user2
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2,
+                    created_dialog_user1_user2.id,
+                    "dialog",
+                    around=history[5].id,
+                    limit=4,
+                )
+
+                assert TestChats.TestGetMessagesCursor.contents(page) == ["m6", "m5", "m4", "m3"]
+
+            @pytest.mark.asyncio
+            async def test_around_limit_one_returns_only_the_message(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: limit=1 -> только само сообщение, соседи есть с обеих сторон"""
+                history = await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, dialog=created_dialog_user1_user2
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2,
+                    created_dialog_user1_user2.id,
+                    "dialog",
+                    around=history[5].id,
+                    limit=1,
+                )
+
+                assert TestChats.TestGetMessagesCursor.contents(page) == ["m5"]
+                assert page.has_more_before is True
+                assert page.has_more_after is True
+
+            @pytest.mark.asyncio
+            async def test_around_the_oldest_message(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: around = самое старое сообщение -> старше нет, новее есть"""
+                history = await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, dialog=created_dialog_user1_user2
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2,
+                    created_dialog_user1_user2.id,
+                    "dialog",
+                    around=history[0].id,
+                    limit=5,
+                )
+
+                assert TestChats.TestGetMessagesCursor.contents(page) == ["m2", "m1", "m0"]
+                assert page.has_more_before is False
+                assert page.has_more_after is True
+
+            @pytest.mark.asyncio
+            async def test_around_the_newest_message(
+                self, auth_client_user_2, created_user_1, created_dialog_user1_user2, test_db
+            ):
+                """Тест: around = самое новое сообщение -> новее нет, старше есть"""
+                history = await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, dialog=created_dialog_user1_user2
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2,
+                    created_dialog_user1_user2.id,
+                    "dialog",
+                    around=history[9].id,
+                    limit=5,
+                )
+
+                assert TestChats.TestGetMessagesCursor.contents(page) == ["m9", "m8", "m7"]
+                assert page.has_more_before is True
+                assert page.has_more_after is False
+
+            @pytest.mark.asyncio
+            async def test_around_in_group(
+                self,
+                auth_client_user_2,
+                created_user_1,
+                created_group_user1_user2_user3,
+                test_db,
+            ):
+                """Тест: around работает и в группе"""
+                history = await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, group=created_group_user1_user2_user3
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2,
+                    created_group_user1_user2_user3.id,
+                    "group",
+                    around=history[4].id,
+                    limit=3,
+                )
+
+                assert TestChats.TestGetMessagesCursor.contents(page) == ["m5", "m4", "m3"]
+
+        class TestReplyMessage:
+            """Ответное сообщение: id в reply_message (для прокрутки к исходному)"""
+
+            @pytest.mark.asyncio
+            async def test_reply_message_has_id(
+                self,
+                auth_client_user_2,
+                created_user_1,
+                created_dialog_user1_user2,
+                created_message_in_dialog_1_2,
+                test_db,
+            ):
+                """Тест: в reply_message есть id исходного сообщения, у обычных сообщений reply_message=None"""
+                answer = await create_message(
+                    test_db,
+                    created_user_1,
+                    dialog=created_dialog_user1_user2,
+                    content="Answer",
+                    reply_to_id=created_message_in_dialog_1_2.id,
+                )
+
+                page = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2, created_dialog_user1_user2.id, "dialog"
+                )
+
+                by_id = {message.id: message for message in page.items}
+                assert by_id[answer.id].reply_message.id == created_message_in_dialog_1_2.id
+                assert by_id[created_message_in_dialog_1_2.id].reply_message is None
+
+            @pytest.mark.asyncio
+            async def test_jump_to_reply_target(
+                self,
+                auth_client_user_2,
+                created_user_1,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: по reply_message.id можно открыть окно вокруг исходного сообщения"""
+                history = await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, created_user_1, dialog=created_dialog_user1_user2
+                )
+                await create_message(
+                    test_db,
+                    created_user_1,
+                    dialog=created_dialog_user1_user2,
+                    content="Answer to m2",
+                    reply_to_id=history[2].id,
+                )
+                chat_id = created_dialog_user1_user2.id
+                latest = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2, chat_id, "dialog", limit=3
+                )
+                target_id = latest.items[0].reply_message.id
+
+                window = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2, chat_id, "dialog", around=target_id, limit=3
+                )
+
+                assert TestChats.TestGetMessagesCursor.contents(window) == ["m3", "m2", "m1"]
+
+        class TestReadStatuses:
+            """Прочитанными становятся только полученные сообщения"""
+
+            @staticmethod
+            async def create_unread_history(test_db, sender, reader, dialog, count=5):
+                history = await TestChats.TestGetMessagesCursor.create_history(
+                    test_db, sender, count=count, dialog=dialog
+                )
+                for message in history:
+                    await create_statuses(test_db, message, not_read=[reader])
+                return history
+
+            @pytest.mark.asyncio
+            async def test_only_returned_messages_become_read(
+                self,
+                auth_client_user_2,
+                created_user_1,
+                created_user_2,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: запрошены 2 новейших -> только они прочитаны, остальные ждут"""
+                history = await TestChats.TestGetMessagesCursor.TestReadStatuses.create_unread_history(
+                    test_db, created_user_1, created_user_2, created_dialog_user1_user2
+                )
+
+                await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2, created_dialog_user1_user2.id, "dialog", limit=2
+                )
+
+                async for session in test_db.create_session():
+                    for index, is_read in enumerate([False, False, False, True, True]):
+                        await MessageDatabaseAssertions.assert_message_status(
+                            session, history[index].id, created_user_2.id, is_read=is_read
+                        )
+
+            @pytest.mark.asyncio
+            async def test_loading_older_page_reads_it(
+                self,
+                auth_client_user_2,
+                created_user_1,
+                created_user_2,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: подгрузка более старой страницы помечает прочитанными и её сообщения"""
+                history = await TestChats.TestGetMessagesCursor.TestReadStatuses.create_unread_history(
+                    test_db, created_user_1, created_user_2, created_dialog_user1_user2
+                )
+                chat_id = created_dialog_user1_user2.id
+                first = await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2, chat_id, "dialog", limit=2
+                )
+
+                await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2,
+                    chat_id,
+                    "dialog",
+                    before=first.items[-1].id,
+                    limit=2,
+                )
+
+                async for session in test_db.create_session():
+                    for index, is_read in enumerate([False, True, True, True, True]):
+                        await MessageDatabaseAssertions.assert_message_status(
+                            session, history[index].id, created_user_2.id, is_read=is_read
+                        )
+
+            @pytest.mark.asyncio
+            async def test_around_reads_only_the_window(
+                self,
+                auth_client_user_2,
+                created_user_1,
+                created_user_2,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: прыжок к старому сообщению не сбрасывает непрочитанные за пределами окна"""
+                history = await TestChats.TestGetMessagesCursor.TestReadStatuses.create_unread_history(
+                    test_db, created_user_1, created_user_2, created_dialog_user1_user2
+                )
+
+                await TestChats.TestGetMessagesCursor.get_page(
+                    auth_client_user_2,
+                    created_dialog_user1_user2.id,
+                    "dialog",
+                    around=history[2].id,
+                    limit=3,
+                )
+
+                async for session in test_db.create_session():
+                    for index, is_read in enumerate([False, True, True, True, False]):
+                        await MessageDatabaseAssertions.assert_message_status(
+                            session, history[index].id, created_user_2.id, is_read=is_read
+                        )
+
+        class TestErrors:
+            """Ошибки курсорной пагинации"""
+
+            @pytest.mark.asyncio
+            @pytest.mark.parametrize(
+                "cursors",
+                [("before", "after"), ("before", "around"), ("after", "around"), ("before", "after", "around")],
+            )
+            async def test_only_one_cursor_allowed(
+                self,
+                auth_client_user_2,
+                created_message_in_dialog_1_2,
+                created_dialog_user1_user2,
+                cursors,
+            ):
+                """Тест: больше одного курсора одновременно -> 422"""
+                response = await auth_client_user_2.get(
+                    TestChats.get_messages_url(created_dialog_user1_user2.id),
+                    params={
+                        "chat_type": ChatType.DIALOGS,
+                        **{name: str(created_message_in_dialog_1_2.id) for name in cursors},
+                    },
+                )
+
+                HttpAssertions.assert_error_response(
+                    response,
+                    "Можно передать только один из параметров: before, after, around",
+                    422,
+                )
+
+            @pytest.mark.asyncio
+            @pytest.mark.parametrize("cursor", ["before", "after", "around"])
+            async def test_cursor_message_not_found(
+                self, auth_client_user_2, created_dialog_user1_user2, cursor
+            ):
+                """Тест: курсор - несуществующее сообщение -> 404"""
+                response = await auth_client_user_2.get(
+                    TestChats.get_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS, cursor: str(uuid4())},
+                )
+
+                HttpAssertions.assert_not_found_error(response, "Сообщение не найдено")
+
+            @pytest.mark.asyncio
+            @pytest.mark.parametrize("cursor", ["before", "after", "around"])
+            async def test_cursor_from_another_chat(
+                self,
+                auth_client_user_1,
+                created_user_1,
+                created_dialog_user1_user2,
+                created_dialog_user1_user3,
+                test_db,
+                cursor,
+            ):
+                """Тест: курсор - сообщение другого чата -> 404 (чужие сообщения не раскрываются)"""
+                foreign = await create_message(
+                    test_db, created_user_1, dialog=created_dialog_user1_user3
+                )
+
+                response = await auth_client_user_1.get(
+                    TestChats.get_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS, cursor: str(foreign.id)},
+                )
+
+                HttpAssertions.assert_not_found_error(response, "Сообщение не найдено")
+
+            @pytest.mark.asyncio
+            @pytest.mark.parametrize("cursor", ["before", "after", "around"])
+            async def test_cursor_is_not_uuid(
+                self, auth_client_user_2, created_dialog_user1_user2, cursor
+            ):
+                """Тест: курсор не UUID -> 422"""
+                response = await auth_client_user_2.get(
+                    TestChats.get_messages_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS, cursor: "123"},
+                )
+
+                HttpAssertions.assert_validation_error(response)
+
+            @pytest.mark.asyncio
+            async def test_cursor_does_not_bypass_membership(
+                self,
+                auth_client_user_3,
+                created_message_in_dialog_1_2,
+                created_dialog_user1_user2,
+            ):
+                """Тест: посторонний не получит сообщения чужого диалога даже с корректным курсором -> 403"""
+                response = await auth_client_user_3.get(
+                    TestChats.get_messages_url(created_dialog_user1_user2.id),
+                    params={
+                        "chat_type": ChatType.DIALOGS,
+                        "around": str(created_message_in_dialog_1_2.id),
+                    },
+                )
+
+                HttpAssertions.assert_error_response(
+                    response, "Вы не являетесь участником данного диалога", 403
                 )

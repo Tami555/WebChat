@@ -21,6 +21,9 @@ __all__ = (
     "GroupIsPrivateError",
     "UserIsNotGroupCreatorError",
     "AlreadyGroupCreatorError",
+    "EmptyGroupUpdateError",
+    "InvalidGroupAvatarUrlError",
+    "ContradictoryGroupUpdateError",
     "DialogAlreadyExistsError",
     "DialogWithOneUserError",
     "DialogNotFoundError",
@@ -29,11 +32,28 @@ __all__ = (
     "InvalidAvatarFileError",
     "FilePathNotFoundError",
     "FileSizeTooLargeError",
+    "InvalidMessageFileUrlError",
     "MissedDataForMessageTypeError",
     "MessageNotFoundError",
     "FutureTimestampMessageError",
+    "MessageChangeTimeExpiredError",
+    "UserIsNotMessageSenderError",
+    "MessageDeleteTimeExpiredError",
+    "UserCannotDeleteMessageError",
+    "InvalidMessageContentError",
+    "SystemMessageCreationForbiddenError",
+    "UnsupportedMessageTypeError",
+    "FileAlreadyAttachedError",
+    "MessageBecomeEmptyError",
+    "SystemMessagesNotChangedError",
+    "InvalidMessageUpdateError",
+    "EmptyChangeMessageError",
+    "ReplyMessageCannotReferToItself",
+    "ContradictoryMessageUpdateError",
+    "UnsupportedChatTypeError",
+    "ConflictingMessageCursorsError",
     "StickerNotFoundError",
-    "WebSocketMessageTypeNotFoundError",
+    "WebSocketCommandTypeNotFoundError",
 )
 
 
@@ -63,6 +83,9 @@ from .errors.groups import (
     GroupIsPrivateError,
     UserIsNotGroupCreatorError,
     AlreadyGroupCreatorError,
+    EmptyGroupUpdateError,
+    InvalidGroupAvatarUrlError,
+    ContradictoryGroupUpdateError
 )
 from .errors.dialogs import (
     DialogAlreadyExistsError,
@@ -75,11 +98,27 @@ from .errors.files import (
     InvalidAvatarFileError,
     FilePathNotFoundError,
     FileSizeTooLargeError,
+    InvalidMessageFileUrlError,
 )
 from .errors.messages import (
     MissedDataForMessageTypeError,
     MessageNotFoundError,
     FutureTimestampMessageError,
+    MessageChangeTimeExpiredError,
+    UserIsNotMessageSenderError,
+    MessageBecomeEmptyError,
+    SystemMessagesNotChangedError,
+    InvalidMessageUpdateError,
+    EmptyChangeMessageError,
+    ReplyMessageCannotReferToItself,
+    ContradictoryMessageUpdateError,
+    MessageDeleteTimeExpiredError,
+    UserCannotDeleteMessageError,
+    InvalidMessageContentError,
+    SystemMessageCreationForbiddenError,
+    FileAlreadyAttachedError,
+    UnsupportedMessageTypeError
 )
+from .errors.chats import UnsupportedChatTypeError, ConflictingMessageCursorsError
 from .errors.stickers import StickerNotFoundError
-from .errors.websocket import WebSocketMessageTypeNotFoundError
+from .errors.websocket import WebSocketCommandTypeNotFoundError

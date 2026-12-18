@@ -1,5 +1,4 @@
 import logging
-from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import (
     WebSocket,
     APIRouter,
@@ -10,21 +9,23 @@ from fastapi import (
 
 from src.models import Users
 from src.api.v1.dependencies import get_current_user_ws
-from src.core.database import database_helper
-from src.core.websocket import websocket_manager, WebSocketDispatcher
+from src.core.websocket import websocket_manager
+from src.core.websocket.dispatcher import WebSocketDispatcher
+from src.core.websocket.routers import root_router
+from src.schemas import WebSocketEvent, ErrorEventData
+from src.schemas.enums import WebSocketEventType
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-dispatcher = WebSocketDispatcher()
+dispatcher = WebSocketDispatcher(root_router)
 
 
 @router.websocket("/connect")
 async def create_connection(
     ws: WebSocket,
     user: Users = Depends(get_current_user_ws),
-    session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
+) -> None:
     """WebSocket соединение для чата"""
     sender_username = user.username
 
@@ -34,15 +35,23 @@ async def create_connection(
         while True:
             try:
                 raw_data = await ws.receive_json()
-                await dispatcher.dispatch(raw_data, ws, user, session)
+                await dispatcher.dispatch(raw_data, ws, user)
 
             except (WebSocketDisconnect, WebSocketException):
                 break
-            except Exception as e:
-                logger.exception("Ошибка WebSocket:", exc_info=e)
-                await ws.send_json({"status": "error", "error": str(e)})
+            except Exception:
+                # Сюда попадает, например, невалидный JSON от клиента
+                # (ошибки самих команд диспетчер обрабатывает сам)
+                logger.exception("Ошибка WebSocket")
+                error = WebSocketEvent(
+                    type=WebSocketEventType.ERROR,
+                    data=ErrorEventData(
+                        code="BadRequest", message="Некорректное сообщение"
+                    ),
+                )
+                await ws.send_json(error.to_dict())
     except (WebSocketDisconnect, WebSocketException) as e:
         logger.exception("Ошибка WebSocket:", exc_info=e)
-        logger.info("Пользователь %s отключен", (sender_username,))
+        logger.info("Пользователь %s отключен", sender_username)
     finally:
         await websocket_manager.disconnect(sender_username)

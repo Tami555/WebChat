@@ -116,3 +116,33 @@ class GroupIsPrivateError(BaseAppException):
             message="Группа является приватной. Вы не имейте к ней доступ",
             status_code=status.HTTP_403_FORBIDDEN,
         )
+
+
+class EmptyGroupUpdateError(BaseAppException):
+    """Не переданы данные для изменения группы"""
+
+    def __init__(self):
+        super().__init__(
+            message="Не переданы данные для изменения группы",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+
+class InvalidGroupAvatarUrlError(BaseAppException):
+    """Ссылка на аватарку не принадлежит этой группе"""
+
+    def __init__(self):
+        super().__init__(
+            message="Некорректная ссылка на аватарку группы",
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
+
+
+class ContradictoryGroupUpdateError(BaseAppException):
+    """Противоречивые параметры обновления группы"""
+
+    def __init__(self):
+        super().__init__(
+            message="Нельзя одновременно передать новое значение и запросить удаление существующего",
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )

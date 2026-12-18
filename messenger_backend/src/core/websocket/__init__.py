@@ -1,12 +1,11 @@
 __all__ = (
     "websocket_manager",
-    "WebSocketHandlers",
-    "WebsocketService",
-    "WebSocketDispatcher",
+    "WsContext",
+    "WsRouter",
 )
 
-
+# Диспетчер и роутеры (WebSocketDispatcher, root_router) сюда намеренно не импортируются
+# Импортируются только напрямую
 from .manager import websocket_manager
-from .handlers import WebSocketHandlers
-from .service import WebsocketService
-from .dispatcher import WebSocketDispatcher
+from .context import WsContext
+from .router import WsRouter

@@ -1,18 +1,18 @@
 from uuid import UUID
 from typing import Annotated
 from sqlalchemy.ext.asyncio import AsyncSession
-from fastapi import APIRouter, Depends, Query, UploadFile
+from fastapi import APIRouter, Depends, Query
 
 import src.api.v1.dependencies as dependencies
 from src.core.database import database_helper
 from src.models import Users
 from src.schemas import (
     AllChatsResponse,
-    MessageResponse,
-    MessageCreateRequest,
+    MessagesPageResponse,
     MediaResponse,
+    DeleteChatMessagesResponse,
 )
-from src.services import GroupService, DialogService, MessageService
+from src.services import ChatService
 from src.schemas.enums import ChatType, AvailableMediaType
 
 router = APIRouter()
@@ -24,48 +24,35 @@ async def get_user_chats(
     session: AsyncSession = Depends(database_helper.create_scoped_session),
 ) -> AllChatsResponse:
     """Получить все чаты пользователя (группы и диалоги)"""
-    groups = await GroupService.get_groups_by_user(user=user, session=session)
-    dialogs = await DialogService.get_dialogs_by_user(user=user, session=session)
-    return AllChatsResponse(dialogs=dialogs, groups=groups)
+    return await ChatService.get_all_chats(user=user, session=session)
 
 
-@router.get("/{chat_id}/messages", response_model=list[MessageResponse])
+@router.get("/{chat_id}/messages", response_model=MessagesPageResponse)
 async def get_chat_messages(
     chat_id: UUID,
     chat_type: Annotated[ChatType, Query],
-    page: Annotated[int, Query(gt=0)] = 1,
-    limit: Annotated[int, Query(gt=0)] = 50,
+    before: Annotated[UUID | None, Query()] = None,
+    after: Annotated[UUID | None, Query()] = None,
+    around: Annotated[UUID | None, Query()] = None,
+    limit: Annotated[int, Query(gt=0, le=100)] = 50,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Получить сообщения из чата с лимитом"""
-    return await MessageService.get_messages_by_chat(
-        user=user,
+) -> MessagesPageResponse:
+    """
+    Получить сообщения чата (курсорная пагинация), от новых к старым
+    Без курсора - самые новые. Курсор - id сообщения, можно передать один из:
+    before (старше него), after (новее него), around (окно вокруг него)
+    """
+    return await ChatService.get_messages_by_chat(
+        user_id=user.id,
         chat_id=chat_id,
         chat_type=chat_type,
-        page=page,
         limit=limit,
+        before=before,
+        after=after,
+        around=around,
         session=session,
     )
-
-
-@router.post("/messages/create")
-async def create_message(
-    message_data: MessageCreateRequest = Depends(
-        MessageCreateRequest.create_message_by_form
-    ),
-    message_file: UploadFile | None = None,
-    user: Users = Depends(dependencies.get_current_user),
-    session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Создание сообщения (для разработки)"""
-    new_message = await MessageService.create_message_for_developers(
-        message_data=message_data,
-        message_file=message_file,
-        user=user,
-        session=session,
-    )
-    return {"status": "created", "message_id": new_message.id}
 
 
 @router.get("/{chat_id}/media", response_model=MediaResponse)
@@ -79,9 +66,9 @@ async def get_chat_media(
     limit: Annotated[int, Query(gt=0, le=100)] = 50,
     user: Users = Depends(dependencies.get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
+) -> MediaResponse:
     """Получить медиа-файлы чата с пагинацией"""
-    return await MessageService.get_chat_media(
+    return await ChatService.get_chat_media(
         user_id=user.id,
         chat_id=chat_id,
         chat_type=chat_type,
@@ -90,3 +77,14 @@ async def get_chat_media(
         limit=limit,
         session=session,
     )
+
+
+@router.delete("/{chat_id}/messages/dev", response_model=DeleteChatMessagesResponse)
+async def delete_chat_messages(
+    chat_id: UUID,
+    chat_type: Annotated[ChatType, Query],
+    user: Users = Depends(dependencies.get_current_user),
+    session: AsyncSession = Depends(database_helper.create_scoped_session),
+) -> DeleteChatMessagesResponse:
+    """Удалить все сообщения чата (для разработчиков)"""
+    return await ChatService.delete_chat_messages(user, chat_id, chat_type, session)

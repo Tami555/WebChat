@@ -7,6 +7,7 @@ class UserDataFactory:
 
     @staticmethod
     def user_1() -> Dict[str, Any]:
+        """Создание пользователя 1"""
         return {
             "username": "tami",
             "phone": "tel:+7-917-123-45-67",
@@ -16,6 +17,7 @@ class UserDataFactory:
 
     @staticmethod
     def user_2() -> Dict[str, Any]:
+        """Создание пользователя 2"""
         return {
             "username": "tobbi",
             "phone": "tel:+7-919-987-65-43",
@@ -25,6 +27,7 @@ class UserDataFactory:
 
     @staticmethod
     def user_3() -> Dict[str, Any]:
+        """Создание пользователя 3"""
         return {
             "username": "anna",
             "phone": "tel:+7-917-254-19-12",

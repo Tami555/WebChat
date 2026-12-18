@@ -8,6 +8,6 @@ router = APIRouter()
 
 
 @router.get("/me", response_model=UserResponse)
-def get_current_user(user: Users = Depends(dependencies.get_current_user)):
+def get_current_user(user: Users = Depends(dependencies.get_current_user)) -> UserResponse:
     """Получить всю информацию о текущем пользователе"""
     return user

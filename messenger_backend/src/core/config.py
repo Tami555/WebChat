@@ -1,5 +1,6 @@
 import logging
 import os
+import datetime
 from functools import lru_cache
 
 from pydantic import BaseModel
@@ -38,6 +39,13 @@ class FileConfig(BaseModel):
     """Конфигурация работы с файлами"""
 
     avatar_max_size_mb: int = 5  # 5 MB
+
+
+class MessageConfig(BaseModel):
+    """Конфигурация сообщений"""
+
+    editing_time: datetime.timedelta = datetime.timedelta(days=3)
+    deletion_time: datetime.timedelta = datetime.timedelta(days=3)
 
 
 class DatabaseConfig(BaseModel):
@@ -92,6 +100,7 @@ class Settings(BaseSettings):
     logging: LoggingConfig = LoggingConfig()
     verification: VerificationConfig = VerificationConfig()
     files: FileConfig = FileConfig()
+    message: MessageConfig = MessageConfig()
     db: DatabaseConfig = DatabaseConfig()
     auth: AuthenticationConfig = AuthenticationConfig()
     redis: RedisConfig = RedisConfig()

@@ -65,6 +65,9 @@ class GroupCRUD:
             select(Groups)
             .options(selectinload(Groups.group_members).joinedload(GroupMembers.member))
             .where(Groups.id == group_id)
+            .execution_options(
+                populate_existing=True
+            )  # чтобы список участников не устаревал
         )
         group = await session.execute(stmt)
         return group.scalar_one_or_none()
@@ -139,13 +142,9 @@ class GroupCRUD:
     @staticmethod
     async def update_group(
         group: Groups,
-        update_data: dict,
         session: AsyncSession,
     ) -> Groups:
         """Обновление полей группы в БД"""
-        for field, value in update_data.items():
-            setattr(group, field, value)
-
         session.add(group)
         await session.commit()
         await session.refresh(group)
@@ -221,11 +220,11 @@ class GroupCRUD:
     @staticmethod
     async def transfer_ownership(
         group: Groups,
-        new_creator_id: UUID,
+        new_owner_id: UUID,
         session: AsyncSession,
     ) -> Groups:
         """Передача прав владельца группы"""
-        group.created_by = new_creator_id
+        group.created_by = new_owner_id
         session.add(group)
 
         await session.commit()

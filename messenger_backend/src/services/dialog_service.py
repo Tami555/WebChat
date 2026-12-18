@@ -2,8 +2,8 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models import Users, Dialogs, Messages
-from src.crud import DialogCRUD, MessageCRUD
-from src.schemas import ChatResponse, CreateDialogRequest, MediaResponse
+from src.crud import DialogCRUD, ChatCRUD
+from src.schemas import ChatResponse, CreateDialogRequest, DialogDetailResponse, MediaResponse
 from src.schemas.enums import AvailableMediaType
 from src.exceptions import (
     DialogAlreadyExistsError,
@@ -50,6 +50,29 @@ class DialogService:
         return {dialog.user1.username, dialog.user2.username}
 
     @staticmethod
+    async def update_dialog_last_message(
+        dialog_id: UUID,
+        last_message: Messages,
+        session: AsyncSession,
+    ) -> None:
+        """Обновление последнего сообщения в диалоге"""
+        dialog = await DialogService.get_dialog_by_id(dialog_id, session)
+        await DialogCRUD.set_last_message(dialog, last_message, session)
+
+    @staticmethod
+    async def get_dialog_media(
+        user_id: UUID,
+        dialog_id: UUID,
+        media_type: AvailableMediaType,
+        page: int,
+        limit: int,
+        session: AsyncSession,
+    ) -> MediaResponse:
+        """Получение медиа диалога (в разработке)"""
+        # TODO: Реализовать логику получения медиа для диалогов
+        return MediaResponse(items=[], total=0, page=page, limit=limit)
+
+    @staticmethod
     async def get_dialogs_by_user(
         user: Users, session: AsyncSession
     ) -> list[ChatResponse]:
@@ -57,7 +80,7 @@ class DialogService:
         dialogs = await DialogCRUD.dialogs_by_user(user_id=user.id, session=session)
         chats = []
         for dialog in dialogs:
-            unread_count = await MessageCRUD.unread_count_message_by_chat(
+            unread_count = await ChatCRUD.unread_count_message_by_chat(
                 dialog_id=dialog.id, user_id=user.id, session=session
             )
             interlocutor = (
@@ -78,11 +101,12 @@ class DialogService:
         creator: Users,
         dialog_data: CreateDialogRequest,
         session: AsyncSession,
-    ) -> Dialogs:
+    ) -> DialogDetailResponse:
         """Создание диалога"""
         # проверка, что собеседник не равен автору
         if creator.id == dialog_data.interlocutor:
             raise DialogWithOneUserError()
+        
         # проверка существования собеседника
         await UserService.get_user_by_id(
             user_id=dialog_data.interlocutor, session=session
@@ -101,32 +125,11 @@ class DialogService:
             interlocutor_id=dialog_data.interlocutor,
             session=session,
         )
-        return await DialogCRUD.get_dialog_by_id_with_relationships(
+        response = await DialogCRUD.get_dialog_by_id_with_relationships(
             new_dialog.id, session
         )
+        return DialogDetailResponse.model_validate(response)
 
-    @staticmethod
-    async def update_dialog_last_message(
-        dialog_id: UUID,
-        last_message: Messages,
-        session: AsyncSession,
-    ):
-        """Обновление последнего сообщения в диалоге"""
-        dialog = await DialogService.get_dialog_by_id(dialog_id, session)
-        await DialogCRUD.set_last_message(dialog, last_message, session)
-
-    @staticmethod
-    async def get_dialog_media(
-        user_id: UUID,
-        dialog_id: UUID,
-        media_type: AvailableMediaType,
-        page: int,
-        limit: int,
-        session: AsyncSession,
-    ) -> MediaResponse:
-        """Получение медиа диалога (в разработке)"""
-        # TODO: Реализовать логику получения медиа для диалогов
-        return MediaResponse(items=[], total=0, page=page, limit=limit)
-
+    # TODO:
     # Удаление
     # Получение всей инфы

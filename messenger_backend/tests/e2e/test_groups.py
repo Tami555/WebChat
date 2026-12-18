@@ -1,9 +1,20 @@
 import pytest
+from pydantic import ValidationError
 from uuid import uuid4
-from datetime import datetime
-from httpx import AsyncClient
 
-from src.schemas import ChatResponse, ShortGroupResponse, GroupResponse
+from src.schemas import (
+    ChatResponse,
+    ShortGroupResponse,
+    GroupResponse,
+    UpdateGroupResponse,
+    AddGroupMembersResponse,
+    RemoveGroupMembersResponse,
+    UpdateMemberRoleResponse,
+    TransferOwnershipResponse,
+    JoinGroupResponse,
+    LeaveGroupResponse,
+    DeleteGroupResponse,
+)
 from src.schemas.enums import GroupMemberRole
 from src.models import Groups, GroupMembers, Messages
 
@@ -13,16 +24,18 @@ from tests.helpers.assertions import (
     GroupDatabaseAssertions,
 )
 from tests.helpers.url_builder import url_builder
-from tests.fixtures.data import UserDataFactory, GroupsDataFactory
+from tests.fixtures.data import GroupsDataFactory
 from tests.helpers.factories import FileFactory
 
 
 class TestGroups:
     """Тесты групп"""
 
-    # URLs
+    # URLs.
+    # Изменяющие эндпоинты групп - для разработчиков (суффикс /dev): клиенты
+    # выполняют эти действия через websocket (см. tests/ws)
     get_groups_url = url_builder.groups("chats")
-    create_group_url = url_builder.groups("create")
+    create_group_url = url_builder.groups("create", "dev")
 
     @staticmethod
     def get_group_detail_url(group_id):
@@ -30,35 +43,35 @@ class TestGroups:
 
     @staticmethod
     def update_group_url(group_id):
-        return url_builder.groups(str(group_id))
+        return url_builder.groups(str(group_id), "dev")
 
     @staticmethod
     def delete_group_url(group_id):
-        return url_builder.groups(str(group_id))
+        return url_builder.groups(str(group_id), "dev")
 
     @staticmethod
     def add_members_url(group_id):
-        return url_builder.groups(str(group_id), "members")
+        return url_builder.groups(str(group_id), "members", "dev")
 
     @staticmethod
     def delete_member_url(group_id, user_id):
-        return url_builder.groups(str(group_id), "members", str(user_id))
+        return url_builder.groups(str(group_id), "members", str(user_id), "dev")
 
     @staticmethod
     def update_member_role_url(group_id, user_id):
-        return url_builder.groups(str(group_id), "members", str(user_id), "role")
+        return url_builder.groups(str(group_id), "members", str(user_id), "role", "dev")
 
     @staticmethod
     def get_transfer_owner_url(group_id):
-        return url_builder.groups(str(group_id), "transfer-owner")
+        return url_builder.groups(str(group_id), "transfer-owner", "dev")
 
     @staticmethod
     def get_join_url(group_id):
-        return url_builder.groups(str(group_id), "join")
+        return url_builder.groups(str(group_id), "join", "dev")
 
     @staticmethod
     def get_leave_url(group_id):
-        return url_builder.groups(str(group_id), "leave")
+        return url_builder.groups(str(group_id), "leave", "dev")
 
     class TestGetGroups:
         """Тесты получения списка групп"""
@@ -703,8 +716,11 @@ class TestGroups:
                 TestGroups.update_group_url(group_id),
                 json=data,
             )
-            HttpAssertions.assert_success_response(response, ShortGroupResponse)
-
+            result = HttpAssertions.assert_success_response(
+                response, UpdateGroupResponse
+            )
+            assert result.group_id == group_id
+            assert result.changes == {"title": "New Title Only"}
             async for session in test_db.create_session():
                 await GroupDatabaseAssertions.assert_group_updated(
                     session=session,
@@ -733,8 +749,15 @@ class TestGroups:
                 TestGroups.update_group_url(group_id),
                 json=data,
             )
-            HttpAssertions.assert_success_response(response, ShortGroupResponse)
-
+            result = HttpAssertions.assert_success_response(
+                response, UpdateGroupResponse
+            )
+            assert result.group_id == group_id
+            assert result.changes == {
+                "title": "Totally New",
+                "description": "New Description",
+                "is_private": True,
+            }
             async for session in test_db.create_session():
                 await GroupDatabaseAssertions.assert_group_updated(
                     session=session,
@@ -828,7 +851,6 @@ class TestGroups:
             @pytest.mark.asyncio
             async def test_add_members_success(
                 self,
-                redis_connect,
                 auth_client_user_1,
                 created_group_user1_user3,
                 created_user_2,
@@ -842,17 +864,16 @@ class TestGroups:
                     json=data,
                 )
 
-                HttpAssertions.assert_success_response(response, dict)
-
+                result = HttpAssertions.assert_success_response(
+                    response, AddGroupMembersResponse
+                )
+                # в ответе только новые участники
+                assert [m.username for m in result.members] == [
+                    created_user_2.username
+                ]
                 async for session in test_db.create_session():
                     await GroupDatabaseAssertions.assert_member_in_group(
                         session, created_group_user1_user3.id, created_user_2.id
-                    )
-                    # Проверка системного сообщения
-                    await GroupDatabaseAssertions.assert_group_last_message_is_system(
-                        session,
-                        created_group_user1_user3.id,
-                        f"{created_user_2.username} добавлен(а) в группу",
                     )
 
             @pytest.mark.asyncio
@@ -929,7 +950,6 @@ class TestGroups:
             @pytest.mark.asyncio
             async def test_remove_member_success(
                 self,
-                redis_connect,
                 auth_client_user_1,  # Главный админ
                 group_with_roles,
                 created_user_3,  # Простой участник
@@ -939,23 +959,19 @@ class TestGroups:
                 response = await auth_client_user_1.delete(
                     TestGroups.delete_member_url(group_with_roles.id, created_user_3.id)
                 )
-                HttpAssertions.assert_success_response(response, dict)
-
+                result = HttpAssertions.assert_success_response(
+                    response, RemoveGroupMembersResponse
+                )
+                assert result.group_id == group_with_roles.id
+                assert result.user.username == created_user_3.username
                 async for session in test_db.create_session():
                     await GroupDatabaseAssertions.assert_member_not_in_group(
                         session, group_with_roles.id, created_user_3.id
-                    )
-                    # Проверка системного сообщения
-                    await GroupDatabaseAssertions.assert_group_last_message_is_system(
-                        session,
-                        group_with_roles.id,
-                        f"{created_user_3.username} исключен(а) из группы",
                     )
 
             @pytest.mark.asyncio
             async def test_remove_other_admin_success(
                 self,
-                redis_connect,
                 auth_client_user_1,  # Главный админ
                 group_with_roles,
                 created_user_2,  # Другой админ
@@ -965,17 +981,13 @@ class TestGroups:
                 response = await auth_client_user_1.delete(
                     TestGroups.delete_member_url(group_with_roles.id, created_user_2.id)
                 )
-                HttpAssertions.assert_success_response(response, dict)
-
+                result = HttpAssertions.assert_success_response(
+                    response, RemoveGroupMembersResponse
+                )
+                assert result.user.username == created_user_2.username
                 async for session in test_db.create_session():
                     await GroupDatabaseAssertions.assert_member_not_in_group(
                         session, group_with_roles.id, created_user_2.id
-                    )
-                    # Проверка системного сообщения
-                    await GroupDatabaseAssertions.assert_group_last_message_is_system(
-                        session,
-                        group_with_roles.id,
-                        f"{created_user_2.username} исключен(а) из группы",
                     )
 
             @pytest.mark.asyncio
@@ -1045,8 +1057,12 @@ class TestGroups:
                 ),
                 json=data,
             )
-            HttpAssertions.assert_success_response(response, dict)
-
+            result = HttpAssertions.assert_success_response(
+                response, UpdateMemberRoleResponse
+            )
+            assert result.group_id == group_with_roles.id
+            assert result.user.username == created_user_3.username
+            assert result.user.role == GroupMemberRole.ADMIN
             async for session in test_db.create_session():
                 await GroupDatabaseAssertions.assert_member_role(
                     session,
@@ -1071,8 +1087,11 @@ class TestGroups:
                 ),
                 json=data,
             )
-            HttpAssertions.assert_success_response(response, dict)
-
+            result = HttpAssertions.assert_success_response(
+                response, UpdateMemberRoleResponse
+            )
+            assert result.user.username == created_user_2.username
+            assert result.user.role == GroupMemberRole.MEMBER
             async for session in test_db.create_session():
                 await GroupDatabaseAssertions.assert_member_role(
                     session,
@@ -1145,7 +1164,6 @@ class TestGroups:
         @pytest.mark.asyncio
         async def test_join_public_group_success(
             self,
-            redis_connect,
             created_user_2,
             auth_client_user_2,  # Свободный пользователь
             created_group_user1_user3,  # Публичная группа
@@ -1155,17 +1173,13 @@ class TestGroups:
             response = await auth_client_user_2.post(
                 TestGroups.get_join_url(created_group_user1_user3.id)
             )
-            HttpAssertions.assert_success_response(response, dict)
-
+            result = HttpAssertions.assert_success_response(
+                response, JoinGroupResponse
+            )
+            assert result.group_id == created_group_user1_user3.id
             async for session in test_db.create_session():
                 await GroupDatabaseAssertions.assert_member_in_group(
                     session, created_group_user1_user3.id, created_user_2.id
-                )
-                # Проверка системного сообщения
-                await GroupDatabaseAssertions.assert_group_last_message_is_system(
-                    session,
-                    created_group_user1_user3.id,
-                    f"{created_user_2.username} присоединился(ась) к группе",
                 )
 
         @pytest.mark.asyncio
@@ -1211,7 +1225,6 @@ class TestGroups:
         @pytest.mark.asyncio
         async def test_leave_group_success(
             self,
-            redis_connect,
             created_user_3,
             auth_client_user_3,  # Участник
             created_group_user1_user3,
@@ -1221,17 +1234,13 @@ class TestGroups:
             response = await auth_client_user_3.delete(
                 TestGroups.get_leave_url(created_group_user1_user3.id)
             )
-            HttpAssertions.assert_success_response(response, dict)
-
+            result = HttpAssertions.assert_success_response(
+                response, LeaveGroupResponse
+            )
+            assert result.group_id == created_group_user1_user3.id
             async for session in test_db.create_session():
                 await GroupDatabaseAssertions.assert_member_not_in_group(
                     session, created_group_user1_user3.id, created_user_3.id
-                )
-                # Проверка системного сообщения
-                await GroupDatabaseAssertions.assert_group_last_message_is_system(
-                    session,
-                    created_group_user1_user3.id,
-                    f"{created_user_3.username} покинул(а) группу",
                 )
 
         @pytest.mark.asyncio
@@ -1289,8 +1298,11 @@ class TestGroups:
             response = await auth_client_user_1.delete(
                 TestGroups.delete_group_url(group_id)
             )
-            data = HttpAssertions.assert_success_response(response, dict)
-            assert data["deleted_messages"] == 0
+            data = HttpAssertions.assert_success_response(
+                response, DeleteGroupResponse
+            )
+            assert data.group_id == group_id
+            assert data.deleted_messages == 0
 
             # Проверяем, что группы нет
             async for session in test_db.create_session():
@@ -1313,9 +1325,10 @@ class TestGroups:
             response = await auth_client_user_1.delete(
                 TestGroups.delete_group_url(group_id)
             )
-            data = HttpAssertions.assert_success_response(response, dict)
-
-            assert data["deleted_messages"] == 3
+            data = HttpAssertions.assert_success_response(
+                response, DeleteGroupResponse
+            )
+            assert data.deleted_messages == 3
             async for session in test_db.create_session():
                 # Группа удалена
                 await GroupDatabaseAssertions.assert_group_not_exists(session, group_id)
@@ -1369,7 +1382,6 @@ class TestGroups:
         @pytest.mark.asyncio
         async def test_transfer_ownership_success(
             self,
-            redis_connect,
             created_user_1,
             auth_client_user_1,  # Создатель
             created_group_user1_user3,
@@ -1378,14 +1390,18 @@ class TestGroups:
         ):
             """Тест: успешная передача прав создателя"""
             group_id = created_group_user1_user3.id
-            data = {"new_creator_id": str(created_user_3.id)}
+            data = {"new_owner_id": str(created_user_3.id)}
 
             response = await auth_client_user_1.post(
                 TestGroups.get_transfer_owner_url(group_id),
                 json=data,
             )
-            HttpAssertions.assert_success_response(response, ShortGroupResponse)
-
+            result = HttpAssertions.assert_success_response(
+                response, TransferOwnershipResponse
+            )
+            assert result.group_id == group_id
+            assert result.old_owner_username == created_user_1.username
+            assert result.new_owner_username == created_user_3.username
             async for session in test_db.create_session():
                 # Проверяем, что в БД сменился создатель
                 group = await DatabaseAssertions.assert_exists(
@@ -1401,12 +1417,6 @@ class TestGroups:
                 await GroupDatabaseAssertions.assert_member_role(
                     session, group_id, created_user_1.id, GroupMemberRole.ADMIN
                 )
-                # Проверяем системное сообщение
-                await GroupDatabaseAssertions.assert_group_last_message_is_system(
-                    session,
-                    group_id,
-                    f"{created_user_1.username} передал(а) права создателя группы пользователю {created_user_3.username}",
-                )
 
         @pytest.mark.asyncio
         async def test_transfer_ownership_to_self_fail(
@@ -1417,7 +1427,7 @@ class TestGroups:
         ):
             """Тест: нельзя передать права самому себе"""
             group_id = created_group_user1_user3.id
-            data = {"new_creator_id": str(created_user_1.id)}
+            data = {"new_owner_id": str(created_user_1.id)}
 
             response = await auth_client_user_1.post(
                 TestGroups.get_transfer_owner_url(group_id),
@@ -1436,7 +1446,7 @@ class TestGroups:
         ):
             """Тест: только создатель может передать права"""
             group_id = created_group_user1_user3.id
-            data = {"new_creator_id": str(created_user_1.id)}
+            data = {"new_owner_id": str(created_user_1.id)}
 
             response = await auth_client_user_3.post(
                 TestGroups.get_transfer_owner_url(group_id),
@@ -1455,7 +1465,7 @@ class TestGroups:
         ):
             """Тест: нельзя передать права пользователю, который не в группе"""
             group_id = created_group_user1_user3.id
-            data = {"new_creator_id": str(created_user_2.id)}
+            data = {"new_owner_id": str(created_user_2.id)}
 
             response = await auth_client_user_1.post(
                 TestGroups.get_transfer_owner_url(group_id),
@@ -1473,7 +1483,7 @@ class TestGroups:
         ):
             """Тест: передача прав в несуществующей группе"""
             group_id = uuid4()
-            data = {"new_creator_id": str(created_user_3.id)}
+            data = {"new_owner_id": str(created_user_3.id)}
 
             response = await auth_client_user_1.post(
                 TestGroups.get_transfer_owner_url(group_id),
@@ -1484,7 +1494,6 @@ class TestGroups:
         @pytest.mark.asyncio
         async def test_transfer_ownership_then_old_creator_can_leave(
             self,
-            redis_connect,
             auth_client_user_1,  # Бывший создатель
             created_group_user1_user3,
             created_user_3,  # Новый создатель
@@ -1495,20 +1504,243 @@ class TestGroups:
             group_id = created_group_user1_user3.id
 
             # Передаём права
-            data = {"new_creator_id": str(created_user_3.id)}
+            data = {"new_owner_id": str(created_user_3.id)}
             response = await auth_client_user_1.post(
                 TestGroups.get_transfer_owner_url(group_id),
                 json=data,
             )
-            HttpAssertions.assert_success_response(response, ShortGroupResponse)
-
+            HttpAssertions.assert_success_response(response, TransferOwnershipResponse)
             # Старый создатель выходит из группы
             response = await auth_client_user_1.delete(
                 TestGroups.get_leave_url(group_id)
             )
-            HttpAssertions.assert_success_response(response, dict)
-
+            HttpAssertions.assert_success_response(response, LeaveGroupResponse)
             async for session in test_db.create_session():
                 await GroupDatabaseAssertions.assert_member_not_in_group(
                     session, group_id, created_user_1.id
                 )
+
+    class TestCreateGroupValidation:
+        """Тесты валидации данных при создании группы"""
+
+        @pytest.mark.asyncio
+        @pytest.mark.parametrize("title", ["   ", "a" * 101])
+        async def test_create_group_invalid_title(self, auth_client_user_1, title):
+            """Тест: пустое (из пробелов) или слишком длинное название -> 422"""
+            data = GroupsDataFactory.group_form_data(title=title)
+            with pytest.raises(ValidationError):
+                await auth_client_user_1.post(
+                TestGroups.create_group_url,
+                data=data,
+            )
+
+    class TestUpdateGroupEdgeCases:
+        """Граничные случаи редактирования группы"""
+
+        @pytest.mark.asyncio
+        async def test_update_empty_body(
+            self, auth_client_user_1, created_group_user1_user2_user3
+        ):
+            """Тест: пустой запрос (нечего менять) -> 400"""
+            response = await auth_client_user_1.patch(
+                TestGroups.update_group_url(created_group_user1_user2_user3.id),
+                json={},
+            )
+
+            HttpAssertions.assert_error_response(
+                response,
+                "Не переданы данные для изменения группы",
+                400,
+            )
+
+        @pytest.mark.asyncio
+        async def test_update_same_values_is_not_a_change(
+            self, auth_client_user_1, created_group_user1_user2_user3
+        ):
+            """Тест: те же значения, что уже есть у группы, - изменений нет -> 400"""
+            response = await auth_client_user_1.patch(
+                TestGroups.update_group_url(created_group_user1_user2_user3.id),
+                json={"title": "Test Group", "is_private": False},
+            )
+
+            HttpAssertions.assert_error_response(
+                response,
+                "Не переданы данные для изменения группы",
+                400,
+            )
+
+        @pytest.mark.asyncio
+        async def test_update_changes_contain_only_changed_fields(
+            self, auth_client_user_1, created_group_user1_user2_user3
+        ):
+            """Тест: в changes только реально изменившиеся поля"""
+            response = await auth_client_user_1.patch(
+                TestGroups.update_group_url(created_group_user1_user2_user3.id),
+                # описание то же, что и было, меняется только название
+                json={"title": "Renamed", "description": "Test group description"},
+            )
+
+            result = HttpAssertions.assert_success_response(
+                response, UpdateGroupResponse
+            )
+
+            assert result.changes == {"title": "Renamed"}
+
+        @pytest.mark.asyncio
+        @pytest.mark.parametrize("field", ["title", "is_private"])
+        async def test_update_not_nullable_field_null(
+            self, auth_client_user_1, created_group_user1_user2_user3, field
+        ):
+            """Тест: название и приватность нельзя "очистить" (null) -> 422"""
+            response = await auth_client_user_1.patch(
+                TestGroups.update_group_url(created_group_user1_user2_user3.id),
+                json={field: None},
+            )
+
+            HttpAssertions.assert_validation_error(response)
+
+    class TestUpdateGroupAvatarFields:
+        """Редактирование аватарки группы через поля avatar_url / avatar_delete"""
+
+        @pytest.mark.asyncio
+        async def test_set_avatar_url_success(
+            self, auth_client_user_1, created_group_user1_user2_user3, test_db
+        ):
+            """Тест: привязка ссылки на аватарку, принадлежащую этой группе"""
+            group_id = created_group_user1_user2_user3.id
+            avatar_url = f"avatars/groups/{group_id}_avatar.jpg"
+
+            response = await auth_client_user_1.patch(
+                TestGroups.update_group_url(group_id),
+                json={"avatar_url": avatar_url},
+            )
+
+            result = HttpAssertions.assert_success_response(
+                response, UpdateGroupResponse
+            )
+            assert result.changes == {"avatar_url": avatar_url}
+            async for session in test_db.create_session():
+                await GroupDatabaseAssertions.assert_group_avatar_url(
+                    session=session, group_id=group_id, expected_url=avatar_url
+                )
+
+        @pytest.mark.asyncio
+        async def test_set_avatar_url_of_another_group_fail(
+            self,
+            auth_client_user_1,
+            created_group_user1_user2_user3,
+            created_group_user1_user3,
+        ):
+            """Тест: нельзя привязать аватарку другой группы -> 422"""
+            foreign_url = f"avatars/groups/{created_group_user1_user3.id}_avatar.jpg"
+
+            response = await auth_client_user_1.patch(
+                TestGroups.update_group_url(created_group_user1_user2_user3.id),
+                json={"avatar_url": foreign_url},
+            )
+
+            HttpAssertions.assert_error_response(
+                response,
+                "Некорректная ссылка на аватарку группы",
+                422,
+            )
+
+        @pytest.mark.asyncio
+        @pytest.mark.parametrize(
+            "avatar_url",
+            [
+                "user_files/chats/some/file.jpg",  # не папка аватарок групп
+                "avatars/groups/../users/x.jpg",  # выход из папки
+                "/etc/passwd",  # абсолютный путь
+            ],
+        )
+        async def test_set_avatar_url_outside_avatars_dir_fail(
+            self, auth_client_user_1, created_group_user1_user2_user3, avatar_url
+        ):
+            """Тест: ссылки вне папки аватарок групп отклоняются -> 422"""
+            response = await auth_client_user_1.patch(
+                TestGroups.update_group_url(created_group_user1_user2_user3.id),
+                json={"avatar_url": avatar_url},
+            )
+
+            HttpAssertions.assert_error_response(
+                response,
+                "Некорректная ссылка на аватарку группы",
+                422,
+            )
+
+        @pytest.mark.asyncio
+        async def test_avatar_url_and_delete_together_fail(
+            self, auth_client_user_1, created_group_with_avatar
+        ):
+            """Тест: нельзя одновременно передать новую аватарку и удалить текущую"""
+            group_id = created_group_with_avatar.id
+
+            response = await auth_client_user_1.patch(
+                TestGroups.update_group_url(group_id),
+                json={
+                    "avatar_url": f"avatars/groups/{group_id}_new.jpg",
+                    "avatar_delete": True,
+                },
+            )
+
+            HttpAssertions.assert_error_response(
+                response,
+                "Нельзя одновременно передать новое значение и запросить удаление существующего",
+                422,
+            )
+
+        @pytest.mark.asyncio
+        async def test_delete_avatar_success(
+            self, auth_client_user_1, created_group_with_avatar, test_db
+        ):
+            """Тест: удаление аватарки (avatar_delete)"""
+            group_id = created_group_with_avatar.id
+
+            response = await auth_client_user_1.patch(
+                TestGroups.update_group_url(group_id),
+                json={"avatar_delete": True},
+            )
+
+            result = HttpAssertions.assert_success_response(
+                response, UpdateGroupResponse
+            )
+            assert result.changes == {"avatar_url": None}
+            async for session in test_db.create_session():
+                await GroupDatabaseAssertions.assert_group_avatar_url(
+                    session=session, group_id=group_id, expected_url=None
+                )
+
+        @pytest.mark.asyncio
+        async def test_delete_avatar_when_none_fail(
+            self, auth_client_user_1, created_group_user1_user2_user3
+        ):
+            """Тест: удалять нечего (аватарки и так нет) - изменений нет -> 400"""
+            response = await auth_client_user_1.patch(
+                TestGroups.update_group_url(created_group_user1_user2_user3.id),
+                json={"avatar_delete": True},
+            )
+
+            HttpAssertions.assert_error_response(
+                response,
+                "Не переданы данные для изменения группы",
+                400,
+            )
+
+        @pytest.mark.asyncio
+        async def test_set_avatar_url_not_admin_fail(
+            self, auth_client_user_2, created_group_user1_user2_user3
+        ):
+            """Тест: не админ не может менять аватарку -> 403"""
+            group_id = created_group_user1_user2_user3.id
+
+            response = await auth_client_user_2.patch(
+                TestGroups.update_group_url(group_id),
+                json={"avatar_url": f"avatars/groups/{group_id}_avatar.jpg"},
+            )
+
+            HttpAssertions.assert_error_response(
+                response,
+                "Только администратор группы может выполнять это действие",
+                403,
+            )

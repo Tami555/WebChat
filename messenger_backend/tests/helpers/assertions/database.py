@@ -81,6 +81,33 @@ class MessageDatabaseAssertions:
         return message
 
     @staticmethod
+    async def assert_message_not_exists(session: AsyncSession, message_id: UUID):
+        """Проверяет, что сообщения нет в БД"""
+        await DatabaseAssertions.assert_not_exists(session, Messages, id=message_id)
+
+    @staticmethod
+    async def assert_messages_count(
+        session: AsyncSession,
+        expected: int,
+        dialog_id: UUID | None = None,
+        group_id: UUID | None = None,
+    ):
+        """Проверяет, сколько сообщений в чате (диалоге или группе)"""
+        from sqlalchemy import select, func
+
+        stmt = (
+            select(func.count())
+            .select_from(Messages)
+            .where(Messages.dialog_id == dialog_id, Messages.group_id == group_id)
+        )
+        assert await session.scalar(stmt) == expected
+
+    @staticmethod
+    async def assert_no_message_statuses(session: AsyncSession, message_id: UUID):
+        """Проверяет, что у сообщения нет статусов чтения"""
+        assert await MessageCRUD.get_message_statuses(message_id, session) == []
+
+    @staticmethod
     async def assert_message_is_read(
         session: AsyncSession,
         message_id: UUID,
@@ -92,6 +119,31 @@ class MessageDatabaseAssertions:
             if status.user_id == user_id:
                 assert status.is_read is True
                 assert status.read_at is not None
+
+    @staticmethod
+    async def assert_message_status(
+        session: AsyncSession,
+        message_id: UUID,
+        user_id: UUID,
+        is_read: bool,
+    ):
+        """Проверяет, что у пользователя ЕСТЬ статус сообщения и он равен is_read"""
+        statuses = await MessageCRUD.get_message_statuses(message_id, session)
+        user_statuses = [status for status in statuses if status.user_id == user_id]
+        assert len(user_statuses) == 1, f"Статусов у пользователя: {len(user_statuses)}"
+        assert user_statuses[0].is_read is is_read
+        if is_read:
+            assert user_statuses[0].read_at is not None
+
+    @staticmethod
+    async def assert_no_message_status(
+        session: AsyncSession,
+        message_id: UUID,
+        user_id: UUID,
+    ):
+        """Проверяет, что у пользователя нет статуса сообщения (например, отправитель)"""
+        statuses = await MessageCRUD.get_message_statuses(message_id, session)
+        assert all(status.user_id != user_id for status in statuses)
 
     @staticmethod
     async def assert_reply_to_message(
@@ -165,6 +217,12 @@ class DialogDatabaseAssertions:
         dialog = await DatabaseAssertions.assert_exists(session, Dialogs, id=dialog_id)
         assert dialog.last_message_id == last_message_id
 
+    @staticmethod
+    async def assert_no_last_message(session: AsyncSession, dialog_id: UUID):
+        """Проверяет, что у диалога нет последнего сообщения"""
+        dialog = await DatabaseAssertions.assert_exists(session, Dialogs, id=dialog_id)
+        assert dialog.last_message_id is None
+
 
 class GroupDatabaseAssertions:
     """Проверки для группы в БД"""
@@ -218,6 +276,12 @@ class GroupDatabaseAssertions:
         """Проверяет, последнее сообщение в группе по его id"""
         group = await DatabaseAssertions.assert_exists(session, Groups, id=group_id)
         assert group.last_message_id == last_message_id
+
+    @staticmethod
+    async def assert_no_last_message(session: AsyncSession, group_id: UUID):
+        """Проверяет, что у группы нет последнего сообщения"""
+        group = await DatabaseAssertions.assert_exists(session, Groups, id=group_id)
+        assert group.last_message_id is None
 
     @staticmethod
     async def assert_group_updated(

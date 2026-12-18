@@ -7,6 +7,7 @@ __all__ = [
     "DialogDatabaseAssertions",
     "GroupDatabaseAssertions",
     "FilesAssertions",
+    "WsAssertions",
 ]
 
 from .redis import VerificationRedisAssertions
@@ -19,3 +20,4 @@ from .database import (
     GroupDatabaseAssertions,
 )
 from .files import FilesAssertions
+from .ws import WsAssertions

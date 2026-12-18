@@ -1,6 +1,6 @@
 import datetime
 from uuid import UUID
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from .users import ShortUserResponse
 
@@ -17,3 +17,5 @@ class DialogDetailResponse(BaseModel):
     user1: ShortUserResponse
     user2: ShortUserResponse
     created_at: datetime.datetime
+
+    model_config = ConfigDict(from_attributes=True)

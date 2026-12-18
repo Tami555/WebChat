@@ -3,6 +3,7 @@ import json
 from src.core.redis import verification_redis
 from src.core.config import get_settings
 from src.utils.verifications import VerificationCodeGenerator
+from src.schemas import VerificationCodeResponse
 from src.exceptions import (
     VerificationCodeExpiredError,
     InvalidVerificationCodeError,
@@ -19,7 +20,7 @@ class VerificationService:
     MAX_ATTEMPTS = settings.verification.max_attempts
 
     @staticmethod
-    async def create_verification(phone: str, data: dict) -> str:
+    async def create_verification(phone: str, data: dict) -> VerificationCodeResponse:
         """Создание верификационного кода"""
         # Генерируем код
         code = VerificationCodeGenerator.generate_from_phone(phone)
@@ -28,7 +29,7 @@ class VerificationService:
         await sms_manager.send_code(phone, code)
         # Сохраняем в Redis
         await verification_redis.save(phone, code, data)
-        return code
+        return VerificationCodeResponse()
 
     @staticmethod
     async def verify_code(phone: str, code: str) -> dict:

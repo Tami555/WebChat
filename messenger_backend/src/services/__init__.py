@@ -4,9 +4,9 @@ __all__ = (
     "VerificationService",
     "GroupService",
     "DialogService",
+    "ChatService",
     "MessageService",
     "StickerService",
-    "FileService",
 )
 
 
@@ -15,10 +15,11 @@ from .user_service import UserService
 from .verification_service import VerificationService
 from .group_service import GroupService
 from .dialog_service import DialogService
+from .chat_service import ChatService
 from .sticker_service import StickerService
 from .message_service import MessageService
-from .file_service import FileService
 
+# TODO:
 # contact_service: получение, создание, редактирование, удаление и т.д кастомных имен, Поиск по именам
 # message_service: удаление (одно, всех), редактирование(своего, время)
 # user_service: получение профиля, редактирование, поиск пользователей по username

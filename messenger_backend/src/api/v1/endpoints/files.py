@@ -9,15 +9,15 @@ from src.models import Users
 from src.schemas import (
     UploadMessageFileRequest,
     DownloadMessageFileRequest,
-    DeleteMessageFileRequest,
-    ShortGroupResponse,
+    FileURLResponse,
+    AvatarURLResponse
 )
-from src.services import MessageService, GroupService
+from src.services import GroupService, MessageService
 
 router = APIRouter()
 
 
-@router.post("/messages/upload_file")
+@router.post("/messages/upload_file", response_model=FileURLResponse)
 async def upload_message_file(
     upload_file: UploadFile,
     upload_data: UploadMessageFileRequest = Depends(
@@ -25,15 +25,14 @@ async def upload_message_file(
     ),
     user: Users = Depends(get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
+) -> FileURLResponse:
     """Загрузка файла сообщения"""
-    save_file_url = await MessageService.upload_message_file(
+    return await MessageService.upload_message_file(
         upload_data=upload_data,
         upload_file=upload_file,
         user=user,
         session=session,
     )
-    return {"file_url": save_file_url}
 
 
 @router.post("/messages/download_file")
@@ -41,45 +40,33 @@ async def download_message_file(
     download_data: DownloadMessageFileRequest,
     user: Users = Depends(get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
+) -> Response:
     """Скачивание файла сообщения"""
-    content, content_type, filename = await MessageService.download_message_file(
+    file = await MessageService.download_message_file(
         download_data=download_data,
         user=user,
         session=session,
     )
-    encoded_filename = quote(filename, encoding="utf-8")
+    encoded_filename = quote(file.filename, encoding="utf-8")
     return Response(
-        content=content,
-        media_type=content_type,
+        content=file.content,
+        media_type=file.content_type,
         headers={"Content-Disposition": f'attachment; filename="{encoded_filename}"'},
     )
 
 
-@router.delete("/messages/delete_file")
-async def delete_message_file(
-    delete_data: DeleteMessageFileRequest,
-    user: Users = Depends(get_current_user),
-    session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Удаление файла сообщения"""
-    deleted = await MessageService.delete_message_file(
-        delete_data=delete_data,
-        user=user,
-        session=session,
-    )
-    return {"deleted": deleted}
-
-
-@router.put("/groups/{group_id}/avatar", response_model=ShortGroupResponse)
-async def update_group_avatar(
+@router.post("/groups/{group_id}/avatar/upload", response_model=AvatarURLResponse)
+async def upload_group_avatar(
     group_id: UUID,
     avatar: UploadFile,
     user: Users = Depends(get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Обновить или удалить аву группы"""
-    return await GroupService.update_group_avatar(
+) -> AvatarURLResponse:
+    """
+    Загрузить файл аватарки группы (только админ), НЕ меняя саму группу
+    Дальше клиент отправляет ws-команду group_update с полученным avatar_url
+    """
+    return await GroupService.upload_group_avatar(
         user=user,
         group_id=group_id,
         avatar=avatar,
@@ -87,15 +74,17 @@ async def update_group_avatar(
     )
 
 
-@router.delete("/groups/{group_id}/avatar", response_model=ShortGroupResponse)
-async def delete_group_avatar(
+@router.put("/groups/{group_id}/avatar/dev", response_model=AvatarURLResponse)
+async def update_group_avatar(
     group_id: UUID,
+    avatar: UploadFile,
     user: Users = Depends(get_current_user),
     session: AsyncSession = Depends(database_helper.create_scoped_session),
-):
-    """Удалить аватарку группы"""
-    return await GroupService.delete_group_avatar(
+) -> AvatarURLResponse:
+    """Загрузить и сразу установить аватарку группы (для разработчиков)"""
+    return await GroupService.update_group_avatar(
         user=user,
         group_id=group_id,
+        avatar=avatar,
         session=session,
     )

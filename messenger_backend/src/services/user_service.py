@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.crud import UserCRUD
 from src.exceptions import UserNotFoundError
 from src.models import Users
+from src.schemas import ShortUserResponse
 
 
 class UserService:
@@ -21,14 +22,20 @@ class UserService:
     @staticmethod
     async def get_users_by_ids(
         users_ids: list[UUID], session: AsyncSession
-    ) -> list[Users]:
+    ) -> list[ShortUserResponse]:
         """Получение списка пользователей по id"""
         users = await UserCRUD.get_users_by_ids(users_ids, session)
+
         found_ids = {u.id for u in users}
-        for user_id in users_ids:
-            if user_id not in found_ids:
-                raise UserNotFoundError(user_id=user_id)
-        return users
+        missing = [uid for uid in users_ids if uid not in found_ids]
+        if missing:
+            raise UserNotFoundError(user_id=missing)
+
+        users_response = []
+        for user in users:
+            users_response.append(ShortUserResponse.model_validate(user))
+
+        return users_response
 
     @staticmethod
     async def get_user_ids_by_usernames(
@@ -40,7 +47,7 @@ class UserService:
         return await UserCRUD.get_user_ids_by_usernames(usernames, session)
 
     @staticmethod
-    async def check_users_exist(members: list[UUID], session: AsyncSession):
+    async def check_users_exist(members: list[UUID], session: AsyncSession) -> None:
         """Проверка, что все пользователи существуют"""
         if not await UserCRUD.check_users_exist(session, members):
             raise UserNotFoundError()
