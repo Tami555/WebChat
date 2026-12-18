@@ -53,7 +53,7 @@ class MessageCreateRequest(BaseModel):
     chat_id: UUID
     chat_type: ChatType
     message_type: MessageType
-    content: str | None = None
+    content: str | None = Field(default=None, min_length=1, max_length=4000)
     sticker_id: UUID | None = None
     reply_message_id: UUID | None = None
     file_url: str | None = None
@@ -86,7 +86,7 @@ class MessageUpdateRequest(BaseModel):
     """Схема редактирования сообщения"""
 
     id: UUID
-    content: str | None = None
+    content: str | None = Field(default=None, min_length=1, max_length=4000)
     content_delete: bool | None = None
     reply_message_id: UUID | None = None
     reply_message_delete: bool | None = None
