@@ -194,7 +194,7 @@ class MessageService:
             # Проверка соответствия типа сообщения и типа файла
             media_type = MessageFileService.get_message_type(message_data.file_url)
             if media_type is None or media_type != message_data.message_type:
-                raise NotCorrectMessageTypeForFileTypeError(message_data.message_type, message_data.file_url)
+                raise NotCorrectMessageTypeForFileTypeError(message_data.message_type, media_type)
 
         # Проверка существования сообщения ответа и на пренадлежность его к этому чату
         if message_data.reply_message_id is not None:

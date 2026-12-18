@@ -5,6 +5,9 @@ from uuid import UUID
 from src.schemas.enums import MessageType, ChatType
 
 
+DEFAULT_CONTENT = object()  # "content не передан" (в отличие от content=None)
+
+
 class MessagesDataFactory:
     """Фабрика данных для сообщений"""
 
@@ -24,11 +27,16 @@ class MessagesDataFactory:
     @staticmethod
     def create_message_data(
         chat_type: ChatType,
-        content: Optional[str] = "Test message content",
+        content: Optional[str] = DEFAULT_CONTENT,
         message_type: str = MessageType.TEXT,
         **kwargs
     ) -> Dict[str, Any]:
-        """Данные для создания сообщения (по умолчанию сообщение типа TEXT)"""
+        """
+        Данные для создания сообщения (по умолчанию сообщение типа TEXT).
+        Если content не указан: у стикера его нет, у остальных типов - тестовый текст.
+        """
+        if content is DEFAULT_CONTENT:
+            content = None if message_type == MessageType.STICKER else "Test message content"
         data = {
             "chat_type": chat_type,
             "message_type": message_type,

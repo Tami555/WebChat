@@ -782,3 +782,287 @@ class TestMessageDelete:
 
         WsAssertions.assert_all_frames_valid(ws_user_1.ws)
         WsAssertions.assert_all_frames_valid(ws_user_2.ws)
+
+
+class TestMessageContentRules:
+    """Тесты соответствия типа сообщения содержимому (ws-команда message_create)"""
+
+    async def test_sticker_message_success(
+        self, ws_user_1, ws_user_2, created_dialog_user1_user2, created_sticker
+    ):
+        """Тест: стикер только со sticker_id создаётся и доходит до собеседника"""
+        reply = await ws_user_1.request(
+            "message_create",
+            dialog_message(
+                created_dialog_user1_user2.id,
+                None,
+                message_type="sticker",
+                sticker_id=str(created_sticker.id),
+            ),
+        )
+
+        data = WsAssertions.assert_ack(reply)
+        assert data["type"] == "sticker"
+        assert data["content"] is None
+        WsAssertions.assert_event(ws_user_2.ws, "message_created")
+
+    async def test_sticker_with_content(
+        self, ws_user_1, ws_user_2, created_dialog_user1_user2, created_sticker
+    ):
+        """Тест: стикер с текстом -> error InvalidMessageContentError, собеседнику ничего не уходит"""
+        reply = await ws_user_1.request(
+            "message_create",
+            dialog_message(
+                created_dialog_user1_user2.id,
+                "Привет",
+                message_type="sticker",
+                sticker_id=str(created_sticker.id),
+            ),
+        )
+
+        data = WsAssertions.assert_error(reply, code="InvalidMessageContentError")
+        assert data["message"].endswith("нельзя указывать данные content")
+        assert ws_user_2.ws.sent == []
+
+    async def test_sticker_with_file_url(
+        self, ws_user_1, created_dialog_user1_user2, created_sticker
+    ):
+        """Тест: стикер с файлом -> error InvalidMessageContentError"""
+        reply = await ws_user_1.request(
+            "message_create",
+            dialog_message(
+                created_dialog_user1_user2.id,
+                None,
+                message_type="sticker",
+                sticker_id=str(created_sticker.id),
+                file_url=f"user_files/chats/{created_dialog_user1_user2.id}/file/uuid_a.txt",
+            ),
+        )
+
+        data = WsAssertions.assert_error(reply, code="InvalidMessageContentError")
+        assert data["message"].endswith("нельзя указывать данные file_url")
+
+    async def test_text_with_sticker(
+        self, ws_user_1, created_dialog_user1_user2, created_sticker
+    ):
+        """Тест: текст со sticker_id -> error InvalidMessageContentError"""
+        reply = await ws_user_1.request(
+            "message_create",
+            dialog_message(
+                created_dialog_user1_user2.id, sticker_id=str(created_sticker.id)
+            ),
+        )
+
+        WsAssertions.assert_error(reply, code="InvalidMessageContentError")
+
+    async def test_text_with_unknown_sticker_is_not_internal_error(
+        self, ws_user_1, created_dialog_user1_user2
+    ):
+        """Тест: текст с несуществующим sticker_id -> понятная ошибка, а не InternalError"""
+        reply = await ws_user_1.request(
+            "message_create",
+            dialog_message(created_dialog_user1_user2.id, sticker_id=str(uuid4())),
+        )
+
+        WsAssertions.assert_error(reply, code="InvalidMessageContentError")
+
+    async def test_text_with_file_url(self, ws_user_1, created_dialog_user1_user2):
+        """Тест: у текстового сообщения не может быть файла -> error InvalidMessageContentError"""
+        reply = await ws_user_1.request(
+            "message_create",
+            dialog_message(
+                created_dialog_user1_user2.id,
+                file_url=f"user_files/chats/{created_dialog_user1_user2.id}/file/uuid_a.txt",
+            ),
+        )
+
+        WsAssertions.assert_error(reply, code="InvalidMessageContentError")
+
+    @pytest.mark.parametrize("message_type", ["image", "voice", "file"])
+    async def test_media_with_sticker(
+        self, ws_user_1, created_dialog_user1_user2, created_sticker, message_type
+    ):
+        """Тест: у сообщения с файлом не может быть sticker_id -> error InvalidMessageContentError"""
+        reply = await ws_user_1.request(
+            "message_create",
+            dialog_message(
+                created_dialog_user1_user2.id,
+                None,
+                message_type=message_type,
+                file_url=f"user_files/chats/{created_dialog_user1_user2.id}/file/uuid_a.bin",
+                sticker_id=str(created_sticker.id),
+            ),
+        )
+
+        WsAssertions.assert_error(reply, code="InvalidMessageContentError")
+
+    @pytest.mark.parametrize(
+        "message_type, extension",
+        [
+            (MessageType.IMAGE, "png"),
+            (MessageType.VOICE, "mp3"),
+            (MessageType.FILE, "txt"),
+        ],
+    )
+    async def test_media_with_caption(
+        self, ws_user_1, created_dialog_user1_user2, message_type, extension
+    ):
+        """Тест: сообщение с файлом может содержать подпись"""
+        reply = await ws_user_1.request(
+            "message_create",
+            dialog_message(
+                created_dialog_user1_user2.id,
+                "Подпись",
+                message_type=message_type,
+                file_url=f"user_files/chats/{created_dialog_user1_user2.id}/{message_type}/uuid_a.{extension}",
+            ),
+        )
+        data = WsAssertions.assert_ack(reply)
+        assert data["content"] == "Подпись"
+        assert data["type"] == message_type
+
+    async def test_system_message_cannot_be_created_by_user(
+        self, ws_user_1, ws_user_2, created_dialog_user1_user2
+    ):
+        """Тест: системное сообщение от пользователя -> error SystemMessageCreationForbiddenError"""
+        reply = await ws_user_1.request(
+            "message_create",
+            dialog_message(
+                created_dialog_user1_user2.id, "Фальшивка", message_type="system"
+            ),
+        )
+
+        WsAssertions.assert_error(reply, code="SystemMessageCreationForbiddenError")
+        assert ws_user_2.ws.sent == []
+
+    async def test_unused_file_is_removed_when_content_is_invalid(
+        self, ws_user_1, created_dialog_user1_user2
+    ):
+        """Тест: файл, ни к чему не прикреплённый, при ошибке в сообщении удаляется"""
+        file_url = FileFactory.create_stored_file(
+            f"user_files/chats/{created_dialog_user1_user2.id}/file/uuid_orphan.txt"
+        )
+
+        reply = await ws_user_1.request(
+            "message_create", dialog_message(created_dialog_user1_user2.id, file_url=file_url)
+        )
+
+        WsAssertions.assert_error(reply, code="InvalidMessageContentError")
+        FilesAssertions.assert_file_not_exists(file_url)
+
+
+class TestMessageFileUniqueness:
+    """Тесты: один файл нельзя прикрепить к нескольким сообщениям"""
+
+    @staticmethod
+    def file_message(chat, file_url: str) -> dict:
+        return dialog_message(chat.id, None, message_type="file", file_url=file_url)
+
+    async def test_same_file_in_second_message(
+        self, ws_user_1, ws_user_2, created_dialog_user1_user2, test_db
+    ):
+        """Тест: тот же файл во втором сообщении -> error FileAlreadyAttachedError, файл остаётся"""
+        chat = created_dialog_user1_user2
+        file_url = FileFactory.create_stored_file(
+            f"user_files/chats/{chat.id}/file/uuid_once.txt"
+        )
+        first = await ws_user_1.request("message_create", self.file_message(chat, file_url))
+        WsAssertions.assert_ack(first)
+        ws_user_2.ws.clear()
+
+        second = await ws_user_1.request("message_create", self.file_message(chat, file_url))
+
+        WsAssertions.assert_error(second, code="FileAlreadyAttachedError")
+        assert ws_user_2.ws.sent == []
+        # файл первого сообщения не пострадал
+        FilesAssertions.assert_file_exists(file_url)
+        async for session in test_db.create_session():
+            await MessageDatabaseAssertions.assert_messages_count(
+                session, 1, dialog_id=chat.id
+            )
+
+    async def test_other_participant_cannot_reuse_file(
+        self, ws_user_1, ws_user_2, created_dialog_user1_user2
+    ):
+        """Тест: собеседник тоже не может прикрепить уже использованный файл"""
+        chat = created_dialog_user1_user2
+        file_url = FileFactory.create_stored_file(
+            f"user_files/chats/{chat.id}/file/uuid_once.txt"
+        )
+        await ws_user_1.request("message_create", self.file_message(chat, file_url))
+
+        reply = await ws_user_2.request("message_create", self.file_message(chat, file_url))
+
+        WsAssertions.assert_error(reply, code="FileAlreadyAttachedError")
+        FilesAssertions.assert_file_exists(file_url)
+
+    async def test_attached_file_survives_other_validation_errors(
+        self, ws_user_1, ws_user_2, created_dialog_user1_user2
+    ):
+        """
+        Тест: если в сообщении с чужим (уже прикреплённым) файлом другая ошибка
+        (здесь - файл у текстового сообщения), файл не удаляется
+        """
+        chat = created_dialog_user1_user2
+        file_url = FileFactory.create_stored_file(
+            f"user_files/chats/{chat.id}/file/uuid_attached.txt"
+        )
+        await ws_user_1.request("message_create", self.file_message(chat, file_url))
+
+        reply = await ws_user_2.request(
+            "message_create", dialog_message(chat.id, "text", file_url=file_url)
+        )
+
+        WsAssertions.assert_error(reply, code="InvalidMessageContentError")
+        FilesAssertions.assert_file_exists(file_url)
+
+    async def test_update_with_file_of_another_message(
+        self,
+        ws_user_1,
+        created_user_1,
+        created_dialog_user1_user2,
+        created_message_in_dialog_1_2,
+        test_db,
+    ):
+        """Тест: при редактировании нельзя подставить файл другого сообщения"""
+        chat = created_dialog_user1_user2
+        taken = FileFactory.create_stored_file(
+            f"user_files/chats/{chat.id}/file/uuid_taken.txt"
+        )
+        await create_message(
+            test_db,
+            created_user_1,
+            dialog=chat,
+            content=None,
+            message_type=MessageType.FILE,
+            file_url=taken,
+        )
+
+        reply = await ws_user_1.request(
+            "message_update",
+            {"id": str(created_message_in_dialog_1_2.id), "file_url": taken},
+        )
+
+        WsAssertions.assert_error(reply, code="FileAlreadyAttachedError")
+        FilesAssertions.assert_file_exists(taken)
+
+    async def test_update_keeping_own_file(
+        self, ws_user_1, created_user_1, created_dialog_user1_user2, test_db
+    ):
+        """Тест: собственный текущий файл при редактировании не считается конфликтом"""
+        chat = created_dialog_user1_user2
+        own = FileFactory.create_stored_file(f"user_files/chats/{chat.id}/file/uuid_own.txt")
+        message = await create_message(
+            test_db,
+            created_user_1,
+            dialog=chat,
+            content="before",
+            message_type=MessageType.FILE,
+            file_url=own,
+        )
+
+        reply = await ws_user_1.request(
+            "message_update", {"id": str(message.id), "file_url": own, "content": "after"}
+        )
+
+        assert WsAssertions.assert_ack(reply)["changes"] == {"content": "after"}

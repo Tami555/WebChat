@@ -515,7 +515,7 @@ class TestMessages:
                     )
                     HttpAssertions.assert_validation_error(
                         response=response,
-                        expected_message="Для типа сообщения file, необходимо указать данные message_file",
+                        expected_message="Для типа сообщения file, необходимо указать данные file_url",
                     )
 
                 @pytest.mark.asyncio
@@ -1913,3 +1913,444 @@ class TestMessages:
                 HttpAssertions.assert_unauthorized_error(
                     response, "Вы не авторизованы! Войдите пожалуйста в аккаунт"
                 )
+
+    class TestMessageContentRules:
+        """Тип сообщения должен соответствовать переданному содержимому"""
+
+        @staticmethod
+        def build(chat, **kwargs) -> dict:
+            """Данные для создания сообщения в диалоге"""
+            return MessagesDataFactory.create_message_data(
+                chat_type=ChatType.DIALOGS, chat_id=str(chat.id), **kwargs
+            )
+
+        @staticmethod
+        async def create(client, data):
+            return await client.post(TestMessages.create_message_url, data=data)
+
+        @pytest.mark.asyncio
+        async def test_sticker_message_success(
+            self, auth_client_user_1, created_dialog_user1_user2, created_sticker
+        ):
+            """Тест: стикер только со sticker_id (без текста и файла) создаётся"""
+            data = self.build(
+                created_dialog_user1_user2,
+                message_type=MessageType.STICKER,
+                sticker_id=str(created_sticker.id),
+            )
+
+            response = await self.create(auth_client_user_1, data)
+
+            HttpAssertions.assert_success_response(response, MessageResponse)
+
+        @pytest.mark.asyncio
+        async def test_sticker_with_content_fail(
+            self, auth_client_user_1, created_dialog_user1_user2, created_sticker
+        ):
+            """Тест: у стикера не может быть текста -> 422"""
+            data = self.build(
+                created_dialog_user1_user2,
+                message_type=MessageType.STICKER,
+                sticker_id=str(created_sticker.id),
+                content="Привет",
+            )
+
+            response = await self.create(auth_client_user_1, data)
+
+            HttpAssertions.assert_error_response(
+                response,
+                "Для типа сообщения sticker нельзя указывать данные content",
+                422,
+            )
+
+        @pytest.mark.asyncio
+        async def test_sticker_with_file_url_fail(
+            self,
+            auth_client_user_1,
+            created_dialog_user1_user2,
+            created_sticker,
+        ):
+            """Тест: у стикера не может быть файла -> 422"""
+            data = self.build(
+                created_dialog_user1_user2,
+                message_type=MessageType.STICKER,
+                sticker_id=str(created_sticker.id),
+                file_url=f"user_files/chats/{created_dialog_user1_user2.id}/file/uuid_a.txt",
+            )
+
+            response = await self.create(auth_client_user_1, data)
+
+            HttpAssertions.assert_error_response(
+                response,
+                "Для типа сообщения sticker нельзя указывать данные file_url",
+                422,
+            )
+
+        @pytest.mark.asyncio
+        async def test_sticker_with_content_and_file_url_lists_both(
+            self,
+            auth_client_user_1,
+            created_dialog_user1_user2,
+            created_sticker,
+        ):
+            """Тест: стикер с текстом и файлом -> в ошибке перечислены оба лишних поля"""
+            data = self.build(
+                created_dialog_user1_user2,
+                message_type=MessageType.STICKER,
+                sticker_id=str(created_sticker.id),
+                content="Привет",
+                file_url=f"user_files/chats/{created_dialog_user1_user2.id}/file/uuid_a.txt",
+            )
+
+            response = await self.create(auth_client_user_1, data)
+
+            HttpAssertions.assert_error_response(
+                response,
+                "Для типа сообщения sticker нельзя указывать данные content,file_url",
+                422,
+            )
+
+        @pytest.mark.asyncio
+        async def test_text_with_sticker_fail(
+            self, auth_client_user_1, created_dialog_user1_user2, created_sticker
+        ):
+            """Тест: у текстового сообщения не может быть sticker_id -> 422"""
+            data = self.build(
+                created_dialog_user1_user2, sticker_id=str(created_sticker.id)
+            )
+
+            response = await self.create(auth_client_user_1, data)
+
+            HttpAssertions.assert_error_response(
+                response,
+                "Для типа сообщения text нельзя указывать данные sticker_id",
+                422,
+            )
+
+        @pytest.mark.asyncio
+        async def test_text_with_unknown_sticker_is_not_a_server_error(
+            self, auth_client_user_1, created_dialog_user1_user2, test_db
+        ):
+            """Тест: текст с несуществующим sticker_id -> 422, сообщение не создаётся"""
+            data = self.build(created_dialog_user1_user2, sticker_id=str(uuid4()))
+
+            response = await self.create(auth_client_user_1, data)
+
+            HttpAssertions.assert_error_response(
+                response,
+                "Для типа сообщения text нельзя указывать данные sticker_id",
+                422,
+            )
+            async for session in test_db.create_session():
+                await MessageDatabaseAssertions.assert_messages_count(
+                    session, 0, dialog_id=created_dialog_user1_user2.id
+                )
+
+        @pytest.mark.asyncio
+        async def test_text_with_file_url_fail(
+            self, auth_client_user_1, created_dialog_user1_user2
+        ):
+            """Тест: у текстового сообщения не может быть файла -> 422"""
+            data = self.build(
+                created_dialog_user1_user2,
+                file_url=f"user_files/chats/{created_dialog_user1_user2.id}/file/uuid_a.txt",
+            )
+
+            response = await self.create(auth_client_user_1, data)
+
+            HttpAssertions.assert_error_response(
+                response,
+                "Для типа сообщения text нельзя указывать данные file_url",
+                422,
+            )
+
+        @pytest.mark.asyncio
+        @pytest.mark.parametrize(
+            "message_type", [MessageType.IMAGE, MessageType.VOICE, MessageType.FILE]
+        )
+        async def test_media_with_sticker_fail(
+            self,
+            auth_client_user_1,
+            created_dialog_user1_user2,
+            created_sticker,
+            message_type,
+        ):
+            """Тест: у сообщения с файлом (image, voice, file) не может быть sticker_id -> 422"""
+            data = self.build(
+                created_dialog_user1_user2,
+                message_type=message_type,
+                file_url=f"user_files/chats/{created_dialog_user1_user2.id}/file/uuid_a.bin",
+                sticker_id=str(created_sticker.id),
+            )
+
+            response = await self.create(auth_client_user_1, data)
+
+            HttpAssertions.assert_error_response(
+                response,
+                f"Для типа сообщения {message_type} нельзя указывать данные sticker_id",
+                422,
+            )
+
+        @pytest.mark.asyncio
+        @pytest.mark.parametrize(
+            "message_type, extension",
+            [
+                (MessageType.IMAGE, "png"),
+                (MessageType.VOICE, "mp3"),
+                (MessageType.FILE, "txt"),
+            ],
+        )
+        async def test_media_with_content_success(
+            self,
+            auth_client_user_1,
+            created_dialog_user1_user2,
+            message_type,
+            extension,
+        ):
+            """Тест: сообщение с файлом может содержать подпись (content)"""
+            data = self.build(
+                created_dialog_user1_user2,
+                message_type=message_type,
+                content="Подпись",
+                file_url=(
+                    f"user_files/chats/{created_dialog_user1_user2.id}/{message_type}/uuid_a.{extension}"
+                ),
+            )
+            response = await self.create(auth_client_user_1, data)
+            result = HttpAssertions.assert_success_response(response, MessageResponse)
+            assert result.content == "Подпись"
+            assert result.type == message_type
+
+        @pytest.mark.asyncio
+        @pytest.mark.parametrize(
+            "message_type, wrong_extension, expected_mime",
+            [
+                (MessageType.IMAGE, "txt", "file"),
+                (MessageType.VOICE, "txt", "file"),
+                (MessageType.FILE,  "png", "image"),
+            ],
+        )
+        async def test_media_with_mismatched_file_type(
+            self,
+            auth_client_user_1,
+            created_dialog_user1_user2,
+            message_type,
+            wrong_extension,
+            expected_mime,
+        ):
+            """Тест: тип сообщения не соответствует типу переданного файла → 415"""
+            data = self.build(
+                created_dialog_user1_user2,
+                message_type=message_type,
+                content="Подпись",
+                file_url=(
+                    f"user_files/chats/{created_dialog_user1_user2.id}/{message_type}/uuid_a.{wrong_extension}"
+                ),
+            )
+            response = await self.create(auth_client_user_1, data)
+            HttpAssertions.assert_error_response(
+                response=response,
+                expected_message=f"Для типа сообщения {message_type}, не подходит тип файла {expected_mime}",
+                expected_status=415,
+            )
+
+        @pytest.mark.asyncio
+        async def test_system_message_cannot_be_created_by_user(
+            self, auth_client_user_1, created_dialog_user1_user2, test_db
+        ):
+            """Тест: системное сообщение пользователь создать не может -> 403 (раньше был 500)"""
+            data = self.build(
+                created_dialog_user1_user2,
+                message_type=MessageType.SYSTEM,
+                content="Фальшивое системное сообщение",
+            )
+
+            response = await self.create(auth_client_user_1, data)
+
+            HttpAssertions.assert_error_response(
+                response, "Системные сообщения создаются только сервером", 403
+            )
+            async for session in test_db.create_session():
+                await MessageDatabaseAssertions.assert_messages_count(
+                    session, 0, dialog_id=created_dialog_user1_user2.id
+                )
+
+    class TestMessageFileUniqueness:
+        """Один файл нельзя прикрепить к нескольким сообщениям"""
+
+        @staticmethod
+        def file_data(chat, file_url: str) -> dict:
+            return MessagesDataFactory.create_message_data(
+                chat_type=ChatType.DIALOGS,
+                chat_id=str(chat.id),
+                message_type=MessageType.FILE,
+                file_url=file_url,
+            )
+
+        @pytest.mark.asyncio
+        async def test_same_file_in_second_message_fail(
+            self, auth_client_user_1, created_dialog_user1_user2, test_db
+        ):
+            """Тест: тот же file_url во втором сообщении -> 409, первое остаётся, второе не создаётся"""
+            chat = created_dialog_user1_user2
+            file_url = FileFactory.create_stored_file(
+                f"user_files/chats/{chat.id}/file/uuid_once.txt"
+            )
+            first = await auth_client_user_1.post(
+                TestMessages.create_message_url, data=self.file_data(chat, file_url)
+            )
+            HttpAssertions.assert_success_response(first, MessageResponse)
+
+            second = await auth_client_user_1.post(
+                TestMessages.create_message_url, data=self.file_data(chat, file_url)
+            )
+
+            HttpAssertions.assert_error_response(
+                second, "Файл уже прикреплен к другому сообщению", 409
+            )
+            FilesAssertions.assert_file_exists(file_url)
+            async for session in test_db.create_session():
+                await MessageDatabaseAssertions.assert_messages_count(
+                    session, 1, dialog_id=chat.id
+                )
+
+        @pytest.mark.asyncio
+        async def test_other_user_cannot_reuse_file(
+            self,
+            auth_client_user_1,
+            auth_client_user_2,
+            created_dialog_user1_user2,
+        ):
+            """Тест: другой участник чата тоже не может повторно прикрепить этот файл"""
+            chat = created_dialog_user1_user2
+            file_url = FileFactory.create_stored_file(
+                f"user_files/chats/{chat.id}/file/uuid_once.txt"
+            )
+            await auth_client_user_1.post(
+                TestMessages.create_message_url, data=self.file_data(chat, file_url)
+            )
+
+            response = await auth_client_user_2.post(
+                TestMessages.create_message_url, data=self.file_data(chat, file_url)
+            )
+
+            HttpAssertions.assert_error_response(
+                response, "Файл уже прикреплен к другому сообщению", 409
+            )
+
+        @pytest.mark.asyncio
+        async def test_different_files_are_fine(
+            self, auth_client_user_1, created_dialog_user1_user2
+        ):
+            """Тест: разные файлы прикрепляются к разным сообщениям без проблем"""
+            chat = created_dialog_user1_user2
+            for name in ("a", "b"):
+                file_url = FileFactory.create_stored_file(
+                    f"user_files/chats/{chat.id}/file/uuid_{name}.txt"
+                )
+
+                response = await auth_client_user_1.post(
+                    TestMessages.create_message_url, data=self.file_data(chat, file_url)
+                )
+
+                HttpAssertions.assert_success_response(response, MessageResponse)
+
+        @pytest.mark.asyncio
+        async def test_update_with_file_of_another_message_fail(
+            self,
+            auth_client_user_1,
+            created_user_1,
+            created_dialog_user1_user2,
+            created_message_in_dialog_1_2,
+            test_db,
+        ):
+            """Тест: при редактировании нельзя подставить файл другого сообщения -> 409"""
+            chat = created_dialog_user1_user2
+            taken = FileFactory.create_stored_file(
+                f"user_files/chats/{chat.id}/file/uuid_taken.txt"
+            )
+            await create_message(
+                test_db,
+                created_user_1,
+                dialog=chat,
+                content=None,
+                message_type=MessageType.FILE,
+                file_url=taken,
+            )
+
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=MessagesDataFactory.update_message_data(
+                    created_message_in_dialog_1_2.id, file_url=taken
+                ),
+            )
+
+            HttpAssertions.assert_error_response(
+                response, "Файл уже прикреплен к другому сообщению", 409
+            )
+            FilesAssertions.assert_file_exists(taken)
+
+        @pytest.mark.asyncio
+        async def test_update_keeping_own_file_is_not_a_conflict(
+            self,
+            auth_client_user_1,
+            created_user_1,
+            created_dialog_user1_user2,
+            test_db,
+        ):
+            """Тест: повторная передача собственного текущего файла не считается конфликтом"""
+            chat = created_dialog_user1_user2
+            own = FileFactory.create_stored_file(
+                f"user_files/chats/{chat.id}/file/uuid_own.txt"
+            )
+            message = await create_message(
+                test_db,
+                created_user_1,
+                dialog=chat,
+                content="before",
+                message_type=MessageType.FILE,
+                file_url=own,
+            )
+
+            response = await auth_client_user_1.put(
+                TestMessages.update_message_url,
+                data=MessagesDataFactory.update_message_data(
+                    message.id, file_url=own, content="after"
+                ),
+            )
+
+            result = HttpAssertions.assert_success_response(
+                response, MessageUpdateResponse
+            )
+            assert result.changes == {"content": "after"}
+            FilesAssertions.assert_file_exists(own)
+
+        @pytest.mark.asyncio
+        async def test_file_can_be_attached_again_after_message_deletion(
+            self,
+            auth_client_user_1,
+            created_user_1,
+            created_dialog_user1_user2,
+            test_db,
+        ):
+            """Тест: после удаления сообщения с файлом тот же путь можно прикрепить снова (если файл загружен заново)"""
+            chat = created_dialog_user1_user2
+            file_url = FileFactory.create_stored_file(
+                f"user_files/chats/{chat.id}/file/uuid_gone.txt"
+            )
+            message = await create_message(
+                test_db,
+                created_user_1,
+                dialog=chat,
+                content=None,
+                message_type=MessageType.FILE,
+                file_url=file_url,
+            )
+            await auth_client_user_1.delete(TestMessages.delete_message_url(message.id))
+            FileFactory.create_stored_file(file_url)  # файл загрузили заново
+
+            response = await auth_client_user_1.post(
+                TestMessages.create_message_url, data=self.file_data(chat, file_url)
+            )
+
+            HttpAssertions.assert_success_response(response, MessageResponse)
