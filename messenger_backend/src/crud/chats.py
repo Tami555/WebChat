@@ -6,6 +6,7 @@ from sqlalchemy.orm import joinedload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models import Messages, MessageStatuses
+from src.schemas.enums import MessageType
 
 
 class ChatCRUD:
@@ -94,6 +95,38 @@ class ChatCRUD:
         # без курсора: самые новые сообщения
         rows = await fetch(None, True, limit + 1)
         return rows[:limit], len(rows) > limit, False
+
+    @staticmethod
+    async def get_chat_media(
+        group_id: UUID,
+        dialog_id: UUID,
+        media_type: MessageType,
+        page: int,
+        limit: int,
+        session: AsyncSession,
+    ) -> tuple[list[str], int]:
+        """Получение медиа (файлов) чата с пагинацией (items, total)"""
+
+        base_stmt = select(Messages.file_url).where(
+            Messages.group_id == group_id,
+            Messages.dialog_id == dialog_id,
+            Messages.type == media_type,
+            Messages.file_url.isnot(None),
+        )
+
+        count_stmt = select(func.count()).select_from(base_stmt.subquery())
+        total = await session.scalar(count_stmt) or 0
+
+        stmt = (
+            base_stmt.order_by(Messages.created_at.desc())
+            .offset((page - 1) * limit)
+            .limit(limit)
+        )
+        result = await session.execute(stmt)
+        items = list(result.scalars().all())
+
+        return items, total
+    
 
     @staticmethod
     async def get_last_message_by_chat(

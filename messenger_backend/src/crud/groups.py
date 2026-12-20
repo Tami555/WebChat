@@ -1,10 +1,10 @@
-from sqlalchemy import select, delete, func
+from sqlalchemy import select, delete
 from sqlalchemy.orm import selectinload, joinedload
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
 
 from src.models import Groups, GroupMembers, Messages
-from src.schemas.enums import GroupMemberRole, MessageType
+from src.schemas.enums import GroupMemberRole
 
 
 class GroupCRUD:
@@ -96,35 +96,6 @@ class GroupCRUD:
         group.last_message = last_message
         session.add(group)
         await session.commit()
-
-    @staticmethod
-    async def get_group_media(
-        group_id: UUID,
-        media_type: MessageType,
-        page: int,
-        limit: int,
-        session: AsyncSession,
-    ) -> tuple[list[str], int]:
-        """Получение медиа (файлов) группы с пагинацией (items, total)"""
-
-        base_stmt = select(Messages.file_url).where(
-            Messages.group_id == group_id,
-            Messages.type == media_type,
-            Messages.file_url.isnot(None),
-        )
-
-        count_stmt = select(func.count()).select_from(base_stmt.subquery())
-        total = await session.scalar(count_stmt) or 0
-
-        stmt = (
-            base_stmt.order_by(Messages.created_at.desc())
-            .offset((page - 1) * limit)
-            .limit(limit)
-        )
-        result = await session.execute(stmt)
-        items = list(result.scalars().all())
-
-        return items, total
 
     @staticmethod
     async def update_group_avatar_url(

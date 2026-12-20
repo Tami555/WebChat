@@ -202,31 +202,6 @@ class GroupService:
         )
 
     @staticmethod
-    async def get_group_media(
-        user_id: UUID,
-        group_id: UUID,
-        media_type: AvailableMediaType,
-        page: int,
-        limit: int,
-        session: AsyncSession,
-    ) -> MediaResponse:
-        """Получение медиа группы с пагинацией"""
-        group = await GroupService.get_group_by_id(group_id, session)
-
-        if group.is_private:
-            await GroupService.check_user_in_group_members(user_id, group_id, session)
-
-        media_list, count = await GroupCRUD.get_group_media(
-            group_id=group_id,
-            media_type=MessageType(media_type.value),
-            page=page,
-            limit=limit,
-            session=session,
-        )
-
-        return MediaResponse(items=media_list, total=count, page=page, limit=limit)
-
-    @staticmethod
     async def update_group(
         user: Users,
         group_id: UUID,
