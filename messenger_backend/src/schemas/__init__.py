@@ -60,6 +60,8 @@ __all__ = (
     # диалоги
     "CreateDialogRequest",
     "DialogDetailResponse",
+    "DialogIdRequest",
+    "DeleteDialogResponse",
     # стикеры
     "ShortStickerResponse",
     "StickerResponse",
@@ -73,6 +75,7 @@ __all__ = (
     "CreateGroupCommandData",
     "UpdateGroupCommandData",
     "DeleteGroupCommandData",
+    "DeleteDialogCommandData",
     "AddGroupMembersCommandData",
     "RemoveMemberCommandData",
     "UpdateMemberRoleCommandData",
@@ -93,6 +96,7 @@ __all__ = (
     "GroupCreatedEventData",
     "GroupUpdatedEventData",
     "GroupDeletedEventData",
+    "DialogDeletedEventData",
     "GroupMembersAddedEventData",
     "GroupMemberRemovedEventData",
     "GroupMemberRoleUpdatedEventData",
@@ -170,7 +174,12 @@ from .groups import (
     JoinGroupResponse,
     LeaveGroupResponse,
 )
-from .dialogs import CreateDialogRequest, DialogDetailResponse
+from .dialogs import (
+    CreateDialogRequest,
+    DialogDetailResponse,
+    DialogIdRequest,
+    DeleteDialogResponse,
+)
 from .sticker import (
     ShortStickerResponse,
     StickerResponse,
@@ -186,6 +195,7 @@ from .websocket import (
     GroupCreatedEventData,
     GroupUpdatedEventData,
     GroupDeletedEventData,
+    DialogDeletedEventData,
     GroupMembersAddedEventData,
     GroupMemberRemovedEventData,
     GroupMemberRoleUpdatedEventData,
@@ -200,6 +210,7 @@ from .websocket import (
     CreateGroupCommandData,
     UpdateGroupCommandData,
     DeleteGroupCommandData,
+    DeleteDialogCommandData,
     AddGroupMembersCommandData,
     RemoveMemberCommandData,
     UpdateMemberRoleCommandData,

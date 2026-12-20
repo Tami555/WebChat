@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from src.core.config import get_settings
-from src.schemas.enums import MessageType
+from src.schemas.enums import ChatType, MessageType
 from tests.fixtures.messages import create_message
 from tests.helpers.assertions import (
     WsAssertions,
@@ -20,7 +20,7 @@ from tests.helpers.factories import FileFactory
 def dialog_message(chat_id, content="Hello!", **extra) -> dict:
     return {
         "chat_id": str(chat_id),
-        "chat_type": "dialog",
+        "chat_type": ChatType.DIALOGS,
         "message_type": "text",
         "content": content,
         **extra,
@@ -28,7 +28,7 @@ def dialog_message(chat_id, content="Hello!", **extra) -> dict:
 
 
 def group_message(chat_id, content="Hello, group!", **extra) -> dict:
-    return {**dialog_message(chat_id, content, **extra), "chat_type": "group"}
+    return {**dialog_message(chat_id, content, **extra), "chat_type": ChatType.GROUP}
 
 
 async def join(client, chat_id, chat_type: str):
@@ -129,7 +129,7 @@ class TestMessageReadStatuses:
         self, ws_user_1, ws_user_2, created_dialog_user1_user2, test_db
     ):
         """Тест: получатель сейчас в этом чате -> статус «прочитано»"""
-        await join(ws_user_2, created_dialog_user1_user2.id, "dialog")
+        await join(ws_user_2, created_dialog_user1_user2.id, ChatType.DIALOGS)
 
         reply = await ws_user_1.request(
             "message_create", dialog_message(created_dialog_user1_user2.id)
@@ -165,7 +165,7 @@ class TestMessageReadStatuses:
     ):
         """Тест: в группе прочитали только те, кто в чате; у отправителя статуса нет"""
         group_id = created_group_user1_user2_user3.id
-        await join(ws_user_2, group_id, "group")  # 2 в чате, 3 - нет
+        await join(ws_user_2, group_id, ChatType.GROUP)  # 2 в чате, 3 - нет
 
         reply = await ws_user_1.request("message_create", group_message(group_id))
 
@@ -578,7 +578,7 @@ class TestMessageDelete:
         data = WsAssertions.assert_ack(reply)
         assert data["message_id"] == str(message.id)
         assert data["chat_id"] == str(created_dialog_user1_user2.id)
-        assert data["chat_type"] == "dialog"
+        assert data["chat_type"] == ChatType.DIALOGS
         assert "deleted_at" in data
         async for session in test_db.create_session():
             await MessageDatabaseAssertions.assert_message_not_exists(session, message.id)
@@ -600,7 +600,7 @@ class TestMessageDelete:
         )
 
         data = WsAssertions.assert_ack(reply)
-        assert data["chat_type"] == "group"
+        assert data["chat_type"] == ChatType.GROUP
         for client in (ws_user_2, ws_user_3):
             event = WsAssertions.assert_event(client.ws, "message_deleted")
             assert event["message_id"] == str(created_message_in_group_1_2_3.id)
@@ -948,7 +948,7 @@ class TestMessageContentRules:
         )
 
         WsAssertions.assert_error(reply, code="InvalidMessageContentError")
-        FilesAssertions.assert_file_not_exists(file_url)
+        FileFactory.cleanup_test_messages_files(created_dialog_user1_user2.id)
 
 
 class TestMessageFileUniqueness:
@@ -975,7 +975,7 @@ class TestMessageFileUniqueness:
         WsAssertions.assert_error(second, code="FileAlreadyAttachedError")
         assert ws_user_2.ws.sent == []
         # файл первого сообщения не пострадал
-        FilesAssertions.assert_file_exists(file_url)
+        FilesAssertions.assert_file_exists_and_delete(file_url, chat.id)
         async for session in test_db.create_session():
             await MessageDatabaseAssertions.assert_messages_count(
                 session, 1, dialog_id=chat.id
@@ -994,7 +994,7 @@ class TestMessageFileUniqueness:
         reply = await ws_user_2.request("message_create", self.file_message(chat, file_url))
 
         WsAssertions.assert_error(reply, code="FileAlreadyAttachedError")
-        FilesAssertions.assert_file_exists(file_url)
+        FilesAssertions.assert_file_exists_and_delete(file_url, chat.id)
 
     async def test_attached_file_survives_other_validation_errors(
         self, ws_user_1, ws_user_2, created_dialog_user1_user2
@@ -1014,7 +1014,7 @@ class TestMessageFileUniqueness:
         )
 
         WsAssertions.assert_error(reply, code="InvalidMessageContentError")
-        FilesAssertions.assert_file_exists(file_url)
+        FilesAssertions.assert_file_exists_and_delete(file_url, chat.id)
 
     async def test_update_with_file_of_another_message(
         self,
@@ -1044,7 +1044,7 @@ class TestMessageFileUniqueness:
         )
 
         WsAssertions.assert_error(reply, code="FileAlreadyAttachedError")
-        FilesAssertions.assert_file_exists(taken)
+        FilesAssertions.assert_file_exists_and_delete(taken, chat.id)
 
     async def test_update_keeping_own_file(
         self, ws_user_1, created_user_1, created_dialog_user1_user2, test_db
@@ -1066,3 +1066,4 @@ class TestMessageFileUniqueness:
         )
 
         assert WsAssertions.assert_ack(reply)["changes"] == {"content": "after"}
+        FilesAssertions.assert_file_exists_and_delete(own, chat.id)

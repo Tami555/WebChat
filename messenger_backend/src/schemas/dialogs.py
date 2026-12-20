@@ -5,6 +5,12 @@ from pydantic import BaseModel, ConfigDict
 from .users import ShortUserResponse
 
 
+class DialogIdRequest(BaseModel):
+    """Схема запроса диалога по id"""
+
+    dialog_id: UUID
+
+
 class CreateDialogRequest(BaseModel):
     """Схема создания диалога"""
 
@@ -19,3 +25,9 @@ class DialogDetailResponse(BaseModel):
     created_at: datetime.datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class DeleteDialogResponse(DialogIdRequest):
+    """Схема ответа на удаление диалога"""
+
+    deleted_messages: int  # количество удаленных сообщений

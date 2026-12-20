@@ -1,4 +1,6 @@
 __all__ = (
+    # диалоги
+    "DeleteDialogCommandData",
     # группы
     "CreateGroupCommandData",
     "UpdateGroupCommandData",
@@ -20,6 +22,7 @@ __all__ = (
 )
 
 
+from .dialogs import DeleteDialogCommandData
 from .groups import (
     CreateGroupCommandData,
     UpdateGroupCommandData,

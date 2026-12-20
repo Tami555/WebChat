@@ -91,7 +91,7 @@ class TestWebSocketEvent:
         assert frame["data"] == {
             "id": str(obj_id),
             "created_at": "2025-01-02T03:04:05",
-            "chat_type": "group",
+            "chat_type": ChatType.GROUP,
         }
         json.dumps(frame)  # не падает
 
@@ -114,7 +114,7 @@ class TestWebSocketEvent:
 
         frame = WebSocketEvent(type=WebSocketEventType.ACK, data=items).to_dict()
 
-        assert frame["data"][0]["chat_type"] == "dialog"
+        assert frame["data"][0]["chat_type"] == ChatType.DIALOGS
 
 
 class TestDeleteEventFrames:
@@ -140,7 +140,7 @@ class TestDeleteEventFrames:
             "data": {
                 "message_id": str(message_id),
                 "chat_id": str(chat_id),
-                "chat_type": "dialog",
+                "chat_type": ChatType.DIALOGS,
                 "deleted_at": "2025-01-02T03:04:05",
             },
         }
@@ -155,7 +155,7 @@ class TestDeleteEventFrames:
             chat_id=chat_id,
             chat_type=ChatType.GROUP,
             deleted_messages=5,
-            deleted_by="tanya",
+            deleted_by="tami",
         )
 
         frame = WebSocketEvent(
@@ -165,8 +165,28 @@ class TestDeleteEventFrames:
         assert frame["type"] == "chat_messages_deleted"
         assert frame["data"] == {
             "chat_id": str(chat_id),
-            "chat_type": "group",
+            "chat_type": ChatType.GROUP,
             "deleted_messages": 5,
-            "deleted_by": "tanya",
+            "deleted_by": "tami",
+        }
+        json.dumps(frame)
+
+
+class TestDialogDeletedFrame:
+    """Тест кадра события удаления диалога"""
+
+    def test_dialog_deleted_frame(self):
+        """Тест: кадр dialog_deleted сериализуется (UUID -> строка), формат единый"""
+        from src.schemas import DialogDeletedEventData
+
+        dialog_id = uuid4()
+        data = DialogDeletedEventData(dialog_id=dialog_id, deleted_by="tami")
+
+        frame = WebSocketEvent(type=WebSocketEventType.DIALOG_DELETED, data=data).to_dict()
+
+        assert frame == {
+            "type": "dialog_deleted",
+            "request_id": None,
+            "data": {"dialog_id": str(dialog_id), "deleted_by": "tami"},
         }
         json.dumps(frame)

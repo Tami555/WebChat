@@ -10,6 +10,8 @@ __all__ = (
     # чаты
     "TypingEventData",
     "ChatMessagesDeletedEventData",
+    # диалоги
+    "DialogDeletedEventData",
     # группы
     "GroupCreatedEventData",
     "GroupUpdatedEventData",
@@ -30,6 +32,8 @@ __all__ = (
     "JoinChatCommandData",
     "TypingCommandData",
     "DeleteChatMessagesCommandData",
+    # диалоги
+    "DeleteDialogCommandData",
     # группы
     "CreateGroupCommandData",
     "UpdateGroupCommandData",
@@ -52,6 +56,7 @@ from .events import (
     PongEventData,
     TypingEventData,
     ChatMessagesDeletedEventData,
+    DialogDeletedEventData,
     GroupCreatedEventData,
     GroupUpdatedEventData,
     GroupDeletedEventData,
@@ -67,6 +72,7 @@ from .events import (
     MessageDeletedEventData,
 )
 from .commands import (
+    DeleteDialogCommandData,
     CreateGroupCommandData,
     UpdateGroupCommandData,
     DeleteGroupCommandData,

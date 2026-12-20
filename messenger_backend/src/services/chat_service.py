@@ -11,7 +11,7 @@ from src.schemas import (
     AllChatsResponse,
     DeleteChatMessagesResponse,
 )
-from src.schemas.enums import AvailableMediaType, ChatType
+from src.schemas.enums import AvailableMediaType, ChatType, MessageType
 from src.services.dialog_service import DialogService
 from src.services.files import MessageFileService
 from src.services.group_service import GroupService
@@ -223,22 +223,30 @@ class ChatService:
         session: AsyncSession,
     ) -> MediaResponse:
         """Получить медиафайлы с пагинацией из чата."""
+
+        group_id, dialog_id = None, None
+
         if chat_type is ChatType.GROUP:
-            return await GroupService.get_group_media(
-                user_id=user_id,
-                group_id=chat_id,
-                media_type=media_type,
-                page=page,
-                limit=limit,
-                session=session,
-            )
-        if chat_type is ChatType.DIALOGS:
-            return await DialogService.get_dialog_media(
-                user_id=user_id,
-                dialog_id=chat_id,
-                media_type=media_type,
-                page=page,
-                limit=limit,
-                session=session,
-            )
-        raise UnsupportedChatTypeError(chat_type=chat_type)
+            # Проверяем, является ли пользователь участником группы
+            group = await GroupService.get_group_by_id(chat_id, session)
+            if group.is_private:
+                await GroupService.check_user_in_group_members(user_id, chat_id, session)
+            group_id = chat_id
+
+        elif chat_type is ChatType.DIALOGS:
+            # Проверяем, является ли пользователь участником диалога
+            await DialogService.check_user_is_dialog_interlocutor(user_id, chat_id, session)
+            dialog_id = chat_id   
+
+        else:
+            raise UnsupportedChatTypeError(chat_type=chat_type)
+
+        media_list, count = await ChatCRUD.get_chat_media(
+            group_id=group_id,
+            dialog_id=dialog_id,
+            media_type=MessageType(media_type.value),
+            page=page,
+            limit=limit,
+            session=session,
+        )
+        return MediaResponse(items=media_list, total=count, page=page, limit=limit)
