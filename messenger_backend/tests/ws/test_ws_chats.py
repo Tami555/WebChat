@@ -3,7 +3,7 @@
 from uuid import uuid4
 import pytest
 
-from src.schemas.enums import MessageType
+from src.schemas.enums import ChatType, MessageType
 from tests.fixtures.messages import create_message
 from tests.helpers.assertions import (
     WsAssertions,
@@ -16,11 +16,11 @@ from tests.helpers.factories import FileFactory
 
 
 def group_command(group) -> dict:
-    return {"chat_id": str(group.id), "chat_type": "group"}
+    return {"chat_id": str(group.id), "chat_type": ChatType.GROUP}
 
 
 def dialog_command(dialog) -> dict:
-    return {"chat_id": str(dialog.id), "chat_type": "dialog"}
+    return {"chat_id": str(dialog.id), "chat_type": ChatType.DIALOGS}
 
 
 class TestChatMessagesDeleteGroup:
@@ -43,7 +43,7 @@ class TestChatMessagesDeleteGroup:
         data = WsAssertions.assert_ack(reply)
         assert data == {
             "chat_id": str(group.id),
-            "chat_type": "group",
+            "chat_type": ChatType.GROUP,
             "deleted_messages": 3,
         }
         async for session in test_db.create_session():
@@ -102,7 +102,7 @@ class TestChatMessagesDeleteGroup:
     async def test_group_not_found(self, ws_user_1):
         """Тест: несуществующая группа -> error GroupNotFoundError"""
         reply = await ws_user_1.request(
-            "chat_messages_delete", {"chat_id": str(uuid4()), "chat_type": "group"}
+            "chat_messages_delete", {"chat_id": str(uuid4()), "chat_type": ChatType.GROUP}
         )
 
         WsAssertions.assert_error(reply, code="GroupNotFoundError")
@@ -132,7 +132,7 @@ class TestChatMessagesDeleteDialog:
 
         data = WsAssertions.assert_ack(reply)
         assert data["deleted_messages"] == 3
-        assert data["chat_type"] == "dialog"
+        assert data["chat_type"] == ChatType.DIALOGS
         async for session in test_db.create_session():
             await MessageDatabaseAssertions.assert_messages_count(
                 session, 0, dialog_id=created_dialog_user1_user2.id
@@ -166,7 +166,7 @@ class TestChatMessagesDeleteDialog:
     async def test_dialog_not_found(self, ws_user_1):
         """Тест: несуществующий диалог -> error DialogNotFoundError"""
         reply = await ws_user_1.request(
-            "chat_messages_delete", {"chat_id": str(uuid4()), "chat_type": "dialog"}
+            "chat_messages_delete", {"chat_id": str(uuid4()), "chat_type": ChatType.DIALOGS}
         )
 
         WsAssertions.assert_error(reply, code="DialogNotFoundError")
@@ -258,7 +258,7 @@ class TestChatMessagesDeleteData:
             "message_create",
             {
                 "chat_id": str(created_dialog_user1_user2.id),
-                "chat_type": "dialog",
+                "chat_type": ChatType.DIALOGS,
                 "message_type": "text",
                 "content": "New start",
             },
@@ -281,8 +281,8 @@ class TestChatMessagesDeleteErrors:
         [
             {},  # нет данных
             {"chat_id": str(uuid4())},  # нет chat_type
-            {"chat_type": "group"},  # нет chat_id
-            {"chat_id": "123", "chat_type": "group"},  # chat_id не UUID
+            {"chat_type": ChatType.GROUP},  # нет chat_id
+            {"chat_id": "123", "chat_type": ChatType.GROUP},  # chat_id не UUID
             {"chat_id": str(uuid4()), "chat_type": "channel"},  # неизвестный тип чата
         ],
     )

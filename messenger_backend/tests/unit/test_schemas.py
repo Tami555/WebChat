@@ -205,7 +205,7 @@ class TestWebSocketCommandData:
 
     def test_typing_command_defaults(self):
         """Тест: команда typing, is_typing по умолчанию True, chat_type превращается в ChatType"""
-        data = TypingCommandData(chat_id=uuid4(), chat_type="group")
+        data = TypingCommandData(chat_id=uuid4(), chat_type=ChatType.GROUP)
 
         assert data.chat_type == ChatType.GROUP
         assert data.is_typing is True
@@ -242,7 +242,7 @@ class TestDeleteSchemas:
         """Тест: команда очистки чата принимает chat_id и chat_type"""
         chat_id = uuid4()
 
-        command = DeleteChatMessagesCommandData(chat_id=chat_id, chat_type="group")
+        command = DeleteChatMessagesCommandData(chat_id=chat_id, chat_type=ChatType.GROUP)
 
         assert command.chat_id == chat_id
         assert command.chat_type == ChatType.GROUP
@@ -250,9 +250,9 @@ class TestDeleteSchemas:
     @pytest.mark.parametrize(
         "data",
         [
-            {"chat_type": "group"},
+            {"chat_type": ChatType.GROUP},
             {"chat_id": uuid4()},
-            {"chat_id": "123", "chat_type": "group"},
+            {"chat_id": "123", "chat_type": ChatType.GROUP},
             {"chat_id": uuid4(), "chat_type": "channel"},
         ],
     )
@@ -268,7 +268,7 @@ class TestDeleteSchemas:
         response = DeleteMessageResponse(
             message_id=message_id,
             chat_id=chat_id,
-            chat_type="dialog",
+            chat_type=ChatType.DIALOGS,
             deleted_at=datetime(2025, 1, 2, 3, 4, 5),
         )
 
@@ -283,26 +283,26 @@ class TestDeleteSchemas:
     def test_delete_chat_messages_response_counter_is_required(self):
         """Тест: ответ на очистку чата обязательно содержит deleted_messages"""
         with pytest.raises(ValidationError):
-            DeleteChatMessagesResponse(chat_id=uuid4(), chat_type="group")
+            DeleteChatMessagesResponse(chat_id=uuid4(), chat_type=ChatType.GROUP)
 
     def test_event_data_extends_response(self):
         """Тест: данные событий - это ответы + (для очистки чата) username удалившего"""
         message_event = MessageDeletedEventData(
             message_id=uuid4(),
             chat_id=uuid4(),
-            chat_type="group",
+            chat_type=ChatType.GROUP,
             deleted_at=datetime.now(),
         )
         chat_event = ChatMessagesDeletedEventData(
-            chat_id=uuid4(), chat_type="group", deleted_messages=3, deleted_by="tanya"
+            chat_id=uuid4(), chat_type=ChatType.GROUP, deleted_messages=3, deleted_by="tami"
         )
 
         assert isinstance(message_event, DeleteMessageResponse)
         assert isinstance(chat_event, DeleteChatMessagesResponse)
-        assert chat_event.deleted_by == "tanya"
+        assert chat_event.deleted_by == "tami"
         with pytest.raises(ValidationError):
             ChatMessagesDeletedEventData(
-                chat_id=uuid4(), chat_type="group", deleted_messages=3
+                chat_id=uuid4(), chat_type=ChatType.GROUP, deleted_messages=3
             )
 
 
@@ -395,8 +395,8 @@ class TestDialogSchemas:
         """Тест: данные события содержат dialog_id и username удалившего"""
         dialog_id = uuid4()
 
-        event = DialogDeletedEventData(dialog_id=dialog_id, deleted_by="tanya")
+        event = DialogDeletedEventData(dialog_id=dialog_id, deleted_by="tami")
 
-        assert event.model_dump() == {"dialog_id": dialog_id, "deleted_by": "tanya"}
+        assert event.model_dump() == {"dialog_id": dialog_id, "deleted_by": "tami"}
         with pytest.raises(ValidationError):
             DialogDeletedEventData(dialog_id=dialog_id)

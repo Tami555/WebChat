@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 
 from src.models import Dialogs
-from src.schemas.enums import MessageType
+from src.schemas.enums import ChatType, MessageType
 from tests.fixtures.messages import create_message
 from tests.helpers.assertions import (
     WsAssertions,
@@ -122,7 +122,7 @@ class TestDialogDelete:
             "message_create",
             {
                 "chat_id": dialog_id,
-                "chat_type": "dialog",
+                "chat_type": ChatType.DIALOGS,
                 "message_type": "text",
                 "content": "Hello?",
             },

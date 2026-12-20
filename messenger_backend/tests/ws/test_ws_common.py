@@ -28,7 +28,7 @@ class TestTyping:
             "typing",
             {
                 "chat_id": str(created_dialog_user1_user2.id),
-                "chat_type": "dialog",
+                "chat_type": ChatType.DIALOGS,
                 "is_typing": True,
             },
         )
@@ -40,7 +40,7 @@ class TestTyping:
         data = WsAssertions.assert_event(ws_user_2.ws, "typing")
         assert data["username"] == ws_user_1.user.username
         assert data["chat_id"] == str(created_dialog_user1_user2.id)
-        assert data["chat_type"] == "dialog"
+        assert data["chat_type"] == ChatType.DIALOGS
         assert data["is_typing"] is True
 
     async def test_typing_in_group_reaches_all_members_except_sender(
@@ -51,7 +51,7 @@ class TestTyping:
             "typing",
             {
                 "chat_id": str(created_group_user1_user2_user3.id),
-                "chat_type": "group",
+                "chat_type": ChatType.GROUP,
                 "is_typing": False,
             },
         )
@@ -68,7 +68,7 @@ class TestTyping:
             "typing",
             {
                 "chat_id": str(created_dialog_user1_user3.id),
-                "chat_type": "dialog",
+                "chat_type": ChatType.DIALOGS,
             },
         )
 
@@ -81,7 +81,7 @@ class TestTyping:
     async def test_typing_chat_not_found(self, ws_user_1):
         """Тест: несуществующая группа -> error GroupNotFoundError"""
         frames = await ws_user_1.send(
-            "typing", {"chat_id": str(uuid4()), "chat_type": "group"}
+            "typing", {"chat_id": str(uuid4()), "chat_type": ChatType.GROUP}
         )
 
         WsAssertions.assert_error(frames[0], code="GroupNotFoundError")
@@ -100,7 +100,7 @@ class TestTyping:
         """Собеседник не в сети: ничего не падает"""
         frames = await ws_user_1.send(
             "typing",
-            {"chat_id": str(created_dialog_user1_user2.id), "chat_type": "dialog"},
+            {"chat_id": str(created_dialog_user1_user2.id), "chat_type": ChatType.DIALOGS},
         )
 
         assert frames == []
@@ -113,7 +113,7 @@ class TestJoinLeaveChat:
         """Тест: после join_chat пользователь числится в этом чате"""
         reply = await ws_user_1.request(
             "join_chat",
-            {"chat_id": str(created_dialog_user1_user2.id), "chat_type": "dialog"},
+            {"chat_id": str(created_dialog_user1_user2.id), "chat_type": ChatType.DIALOGS},
         )
 
         assert WsAssertions.assert_ack(reply) is None
@@ -126,7 +126,7 @@ class TestJoinLeaveChat:
         """Тест: после leave_chat пользователь не числится ни в одном чате"""
         await ws_user_1.request(
             "join_chat",
-            {"chat_id": str(created_dialog_user1_user2.id), "chat_type": "dialog"},
+            {"chat_id": str(created_dialog_user1_user2.id), "chat_type": ChatType.DIALOGS},
         )
 
         reply = await ws_user_1.request("leave_chat")
@@ -140,7 +140,7 @@ class TestJoinLeaveChat:
         """Тест: вход в чужой диалог -> error, в чат пользователь не попадает"""
         reply = await ws_user_2.request(
             "join_chat",
-            {"chat_id": str(created_dialog_user1_user3.id), "chat_type": "dialog"},
+            {"chat_id": str(created_dialog_user1_user3.id), "chat_type": ChatType.DIALOGS},
         )
 
         WsAssertions.assert_error(reply, code="UserIsNotDialogInterlocutorError")
@@ -152,7 +152,7 @@ class TestJoinLeaveChat:
         """Тест: вход в группу, где пользователь не участник -> error UserIsNotGroupMemberError"""
         reply = await ws_user_2.request(
             "join_chat",
-            {"chat_id": str(created_group_user1_user3.id), "chat_type": "group"},
+            {"chat_id": str(created_group_user1_user3.id), "chat_type": ChatType.GROUP},
         )
 
         WsAssertions.assert_error(reply, code="UserIsNotGroupMemberError")
@@ -167,7 +167,7 @@ class TestJoinLeaveChat:
         """Пользователь находится только в одном чате: новый join заменяет прежний"""
         for dialog in (created_dialog_user1_user2, created_dialog_user1_user3):
             await ws_user_1.request(
-                "join_chat", {"chat_id": str(dialog.id), "chat_type": "dialog"}
+                "join_chat", {"chat_id": str(dialog.id), "chat_type": ChatType.DIALOGS}
             )
 
         assert ws_manager.get_user_chat(ws_user_1.user.username)[0] == (

@@ -92,7 +92,7 @@ def ws() -> FakeWebSocket:
     return FakeWebSocket()
 
 
-USER = SimpleNamespace(username="tanya")
+USER = SimpleNamespace(username="tami")
 
 
 async def send(dispatcher, ws, raw) -> list[dict]:

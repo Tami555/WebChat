@@ -1441,7 +1441,7 @@ class TestChats:
                 )
 
                 page = await TestChats.TestGetMessagesCursor.get_page(
-                    auth_client_user_2, created_dialog_user1_user2.id, "dialog", limit=4
+                    auth_client_user_2, created_dialog_user1_user2.id, ChatType.DIALOGS, limit=4
                 )
 
                 assert TestChats.TestGetMessagesCursor.contents(page) == ["m9", "m8", "m7", "m6"]
@@ -1458,7 +1458,7 @@ class TestChats:
                 )
 
                 page = await TestChats.TestGetMessagesCursor.get_page(
-                    auth_client_user_2, created_dialog_user1_user2.id, "dialog", limit=50
+                    auth_client_user_2, created_dialog_user1_user2.id, ChatType.DIALOGS, limit=50
                 )
 
                 assert len(page.items) == 10
@@ -1475,7 +1475,7 @@ class TestChats:
                 )
 
                 page = await TestChats.TestGetMessagesCursor.get_page(
-                    auth_client_user_2, created_dialog_user1_user2.id, "dialog", limit=5
+                    auth_client_user_2, created_dialog_user1_user2.id, ChatType.DIALOGS, limit=5
                 )
 
                 assert len(page.items) == 5
@@ -1487,7 +1487,7 @@ class TestChats:
             ):
                 """Тест: пустой чат -> пустая страница без признаков продолжения"""
                 page = await TestChats.TestGetMessagesCursor.get_page(
-                    auth_client_user_2, created_dialog_user1_user2.id, "dialog"
+                    auth_client_user_2, created_dialog_user1_user2.id, ChatType.DIALOGS
                 )
 
                 assert page.items == []
@@ -1512,7 +1512,7 @@ class TestChats:
                 )
 
                 page = await TestChats.TestGetMessagesCursor.get_page(
-                    auth_client_user_2, created_dialog_user1_user2.id, "dialog"
+                    auth_client_user_2, created_dialog_user1_user2.id, ChatType.DIALOGS
                 )
 
                 assert len(page.items) == 3
@@ -1532,7 +1532,7 @@ class TestChats:
                 page = await TestChats.TestGetMessagesCursor.get_page(
                     auth_client_user_2,
                     created_dialog_user1_user2.id,
-                    "dialog",
+                    ChatType.DIALOGS,
                     before=history[6].id,
                     limit=3,
                 )
@@ -1553,7 +1553,7 @@ class TestChats:
                 page = await TestChats.TestGetMessagesCursor.get_page(
                     auth_client_user_2,
                     created_dialog_user1_user2.id,
-                    "dialog",
+                    ChatType.DIALOGS,
                     before=history[1].id,
                     limit=5,
                 )
@@ -1573,14 +1573,14 @@ class TestChats:
                 collected = []
 
                 page = await TestChats.TestGetMessagesCursor.get_page(
-                    auth_client_user_2, chat_id, "dialog", limit=3
+                    auth_client_user_2, chat_id, ChatType.DIALOGS, limit=3
                 )
                 collected += TestChats.TestGetMessagesCursor.contents(page)
                 while page.has_more_before:
                     page = await TestChats.TestGetMessagesCursor.get_page(
                         auth_client_user_2,
                         chat_id,
-                        "dialog",
+                        ChatType.DIALOGS,
                         before=page.items[-1].id,
                         limit=3,
                     )
@@ -1608,14 +1608,14 @@ class TestChats:
                 collected = []
 
                 page = await TestChats.TestGetMessagesCursor.get_page(
-                    auth_client_user_2, chat_id, "dialog", limit=2
+                    auth_client_user_2, chat_id, ChatType.DIALOGS, limit=2
                 )
                 collected += [m.id for m in page.items]
                 while page.has_more_before:
                     page = await TestChats.TestGetMessagesCursor.get_page(
                         auth_client_user_2,
                         chat_id,
-                        "dialog",
+                        ChatType.DIALOGS,
                         before=page.items[-1].id,
                         limit=2,
                     )
@@ -1639,7 +1639,7 @@ class TestChats:
                 page = await TestChats.TestGetMessagesCursor.get_page(
                     auth_client_user_2,
                     created_dialog_user1_user2.id,
-                    "dialog",
+                    ChatType.DIALOGS,
                     after=history[3].id,
                     limit=3,
                 )
@@ -1660,7 +1660,7 @@ class TestChats:
                 page = await TestChats.TestGetMessagesCursor.get_page(
                     auth_client_user_2,
                     created_dialog_user1_user2.id,
-                    "dialog",
+                    ChatType.DIALOGS,
                     after=history[7].id,
                     limit=5,
                 )
@@ -1680,7 +1680,7 @@ class TestChats:
                 page = await TestChats.TestGetMessagesCursor.get_page(
                     auth_client_user_2,
                     created_dialog_user1_user2.id,
-                    "dialog",
+                    ChatType.DIALOGS,
                     after=history[9].id,
                 )
 
@@ -1702,7 +1702,7 @@ class TestChats:
                 page = await TestChats.TestGetMessagesCursor.get_page(
                     auth_client_user_2,
                     created_dialog_user1_user2.id,
-                    "dialog",
+                    ChatType.DIALOGS,
                     around=history[5].id,
                     limit=5,
                 )
@@ -1729,7 +1729,7 @@ class TestChats:
                 page = await TestChats.TestGetMessagesCursor.get_page(
                     auth_client_user_2,
                     created_dialog_user1_user2.id,
-                    "dialog",
+                    ChatType.DIALOGS,
                     around=history[5].id,
                     limit=4,
                 )
@@ -1748,7 +1748,7 @@ class TestChats:
                 page = await TestChats.TestGetMessagesCursor.get_page(
                     auth_client_user_2,
                     created_dialog_user1_user2.id,
-                    "dialog",
+                    ChatType.DIALOGS,
                     around=history[5].id,
                     limit=1,
                 )
@@ -1769,7 +1769,7 @@ class TestChats:
                 page = await TestChats.TestGetMessagesCursor.get_page(
                     auth_client_user_2,
                     created_dialog_user1_user2.id,
-                    "dialog",
+                    ChatType.DIALOGS,
                     around=history[0].id,
                     limit=5,
                 )
@@ -1790,7 +1790,7 @@ class TestChats:
                 page = await TestChats.TestGetMessagesCursor.get_page(
                     auth_client_user_2,
                     created_dialog_user1_user2.id,
-                    "dialog",
+                    ChatType.DIALOGS,
                     around=history[9].id,
                     limit=5,
                 )
@@ -1815,7 +1815,7 @@ class TestChats:
                 page = await TestChats.TestGetMessagesCursor.get_page(
                     auth_client_user_2,
                     created_group_user1_user2_user3.id,
-                    "group",
+                    ChatType.GROUP,
                     around=history[4].id,
                     limit=3,
                 )
@@ -1844,7 +1844,7 @@ class TestChats:
                 )
 
                 page = await TestChats.TestGetMessagesCursor.get_page(
-                    auth_client_user_2, created_dialog_user1_user2.id, "dialog"
+                    auth_client_user_2, created_dialog_user1_user2.id, ChatType.DIALOGS
                 )
 
                 by_id = {message.id: message for message in page.items}
@@ -1872,12 +1872,12 @@ class TestChats:
                 )
                 chat_id = created_dialog_user1_user2.id
                 latest = await TestChats.TestGetMessagesCursor.get_page(
-                    auth_client_user_2, chat_id, "dialog", limit=3
+                    auth_client_user_2, chat_id, ChatType.DIALOGS, limit=3
                 )
                 target_id = latest.items[0].reply_message.id
 
                 window = await TestChats.TestGetMessagesCursor.get_page(
-                    auth_client_user_2, chat_id, "dialog", around=target_id, limit=3
+                    auth_client_user_2, chat_id, ChatType.DIALOGS, around=target_id, limit=3
                 )
 
                 assert TestChats.TestGetMessagesCursor.contents(window) == ["m3", "m2", "m1"]
@@ -1909,7 +1909,7 @@ class TestChats:
                 )
 
                 await TestChats.TestGetMessagesCursor.get_page(
-                    auth_client_user_2, created_dialog_user1_user2.id, "dialog", limit=2
+                    auth_client_user_2, created_dialog_user1_user2.id, ChatType.DIALOGS, limit=2
                 )
 
                 async for session in test_db.create_session():
@@ -1933,13 +1933,13 @@ class TestChats:
                 )
                 chat_id = created_dialog_user1_user2.id
                 first = await TestChats.TestGetMessagesCursor.get_page(
-                    auth_client_user_2, chat_id, "dialog", limit=2
+                    auth_client_user_2, chat_id, ChatType.DIALOGS, limit=2
                 )
 
                 await TestChats.TestGetMessagesCursor.get_page(
                     auth_client_user_2,
                     chat_id,
-                    "dialog",
+                    ChatType.DIALOGS,
                     before=first.items[-1].id,
                     limit=2,
                 )
@@ -1967,7 +1967,7 @@ class TestChats:
                 await TestChats.TestGetMessagesCursor.get_page(
                     auth_client_user_2,
                     created_dialog_user1_user2.id,
-                    "dialog",
+                    ChatType.DIALOGS,
                     around=history[2].id,
                     limit=3,
                 )

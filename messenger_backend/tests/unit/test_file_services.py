@@ -23,7 +23,7 @@ class TestMessageFileService:
         chat_id = uuid4()
 
         path = MessageFileService.generate_path(
-            chat_id, AvailableMediaType.IMAGE, "photo.png", "tanya"
+            chat_id, AvailableMediaType.IMAGE, "photo.png", "tami"
         )
 
         # user_files/chats/{chat_id}/{file_type}/{uuid}_{filename}
@@ -37,7 +37,7 @@ class TestMessageFileService:
 
         paths = {
             MessageFileService.generate_path(
-                chat_id, AvailableMediaType.FILE, "a.txt", "tanya"
+                chat_id, AvailableMediaType.FILE, "a.txt", "tami"
             )
             for _ in range(20)
         }
@@ -60,7 +60,7 @@ class TestMessageFileService:
     def test_generated_path_roundtrip_filename(self):
         """Тест: из сгенерированного пути извлекается то же имя файла, что было передано"""
         path = MessageFileService.generate_path(
-            uuid4(), AvailableMediaType.FILE, "my_file_v2.txt", "tanya"
+            uuid4(), AvailableMediaType.FILE, "my_file_v2.txt", "tami"
         )
 
         assert MessageFileService.extract_filename(path) == "my_file_v2.txt"
@@ -89,7 +89,7 @@ class TestMessageFileService:
         """Тест: файл из папки этого чата проходит проверку"""
         chat_id = uuid4()
         path = MessageFileService.generate_path(
-            chat_id, AvailableMediaType.FILE, "a.txt", "tanya"
+            chat_id, AvailableMediaType.FILE, "a.txt", "tami"
         )
 
         MessageFileService.ensure_belongs_to_chat(str(path), chat_id)
@@ -97,7 +97,7 @@ class TestMessageFileService:
     def test_ensure_belongs_to_chat_other_chat(self):
         """Тест: файл из папки другого чата -> ошибка 400"""
         path = MessageFileService.generate_path(
-            uuid4(), AvailableMediaType.FILE, "a.txt", "tanya"
+            uuid4(), AvailableMediaType.FILE, "a.txt", "tami"
         )
 
         with pytest.raises(InvalidMessageFileUrlError) as exc:
@@ -138,7 +138,7 @@ class TestMessageFileService:
         chat_id = uuid4()
         own = str(
             MessageFileService.generate_path(
-                chat_id, AvailableMediaType.FILE, "a.txt", "tanya"
+                chat_id, AvailableMediaType.FILE, "a.txt", "tami"
             )
         )
         calls = []
@@ -160,7 +160,7 @@ class TestMessageFileService:
         chat_id = uuid4()
         own = str(
             MessageFileService.generate_path(
-                chat_id, AvailableMediaType.FILE, "a.txt", "tanya"
+                chat_id, AvailableMediaType.FILE, "a.txt", "tami"
             )
         )
 

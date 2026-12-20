@@ -1583,7 +1583,7 @@ class TestMessages:
 
                 HttpAssertions.assert_success_response(response, DeleteMessageResponse)
                 FilesAssertions.assert_file_not_exists(file_url)
-                FilesAssertions.assert_chat_files_dir_exists_and_delete(created_dialog_user1_user2.id)
+                FileFactory.cleanup_test_messages_files(created_dialog_user1_user2.id)
 
             @pytest.mark.asyncio
             async def test_other_files_of_chat_are_kept(
@@ -2208,7 +2208,7 @@ class TestMessages:
             HttpAssertions.assert_error_response(
                 second, "Файл уже прикреплен к другому сообщению", 409
             )
-            FilesAssertions.assert_file_exists(file_url)
+            FilesAssertions.assert_file_exists_and_delete(file_url, chat.id)
             async for session in test_db.create_session():
                 await MessageDatabaseAssertions.assert_messages_count(
                     session, 1, dialog_id=chat.id
@@ -2237,6 +2237,8 @@ class TestMessages:
             HttpAssertions.assert_error_response(
                 response, "Файл уже прикреплен к другому сообщению", 409
             )
+            FileFactory.cleanup_test_messages_files(chat.id)
+            
 
         @pytest.mark.asyncio
         async def test_different_files_are_fine(
@@ -2254,6 +2256,7 @@ class TestMessages:
                 )
 
                 HttpAssertions.assert_success_response(response, MessageResponse)
+                FileFactory.cleanup_test_messages_files(chat.id)
 
         @pytest.mark.asyncio
         async def test_update_with_file_of_another_message_fail(
@@ -2288,7 +2291,7 @@ class TestMessages:
             HttpAssertions.assert_error_response(
                 response, "Файл уже прикреплен к другому сообщению", 409
             )
-            FilesAssertions.assert_file_exists(taken)
+            FilesAssertions.assert_file_exists_and_delete(taken, chat.id)
 
         @pytest.mark.asyncio
         async def test_update_keeping_own_file_is_not_a_conflict(
@@ -2323,7 +2326,7 @@ class TestMessages:
                 response, MessageUpdateResponse
             )
             assert result.changes == {"content": "after"}
-            FilesAssertions.assert_file_exists(own)
+            FilesAssertions.assert_file_exists_and_delete(own, chat.id)
 
         @pytest.mark.asyncio
         async def test_file_can_be_attached_again_after_message_deletion(
@@ -2354,3 +2357,4 @@ class TestMessages:
             )
 
             HttpAssertions.assert_success_response(response, MessageResponse)
+            FilesAssertions.assert_file_exists_and_delete(file_url, chat.id)
