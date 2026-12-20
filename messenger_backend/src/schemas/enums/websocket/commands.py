@@ -18,6 +18,9 @@ class WebSocketCommandType(PyEnum):
     MESSAGE_UPDATE = "message_update"  # Изменить сообщение
     MESSAGE_DELETE = "message_delete"  # Удалить сообщение
 
+    # Диалоги
+    DIALOG_DELETE = "dialog_delete"  # Удалить диалог
+
     # Группы
     GROUP_CREATE = "group_create"  # Создать группу
     GROUP_UPDATE = "group_update"  # Изменить группу (текст, аватарка)

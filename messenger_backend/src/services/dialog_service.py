@@ -3,8 +3,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models import Users, Dialogs, Messages
 from src.crud import DialogCRUD, ChatCRUD
-from src.schemas import ChatResponse, CreateDialogRequest, DialogDetailResponse, MediaResponse
-from src.schemas.enums import AvailableMediaType
+from src.schemas import (
+    ChatResponse,
+    CreateDialogRequest,
+    DialogDetailResponse,
+    DeleteDialogResponse,
+)
+from src.schemas.enums import ChatType
 from src.exceptions import (
     DialogAlreadyExistsError,
     DialogWithOneUserError,
@@ -44,6 +49,7 @@ class DialogService:
         dialog_id: UUID, session: AsyncSession
     ) -> set[str]:
         """Получение username-участников диалога"""
+        await DialogService.get_dialog_by_id(dialog_id, session)
         dialog = await DialogCRUD.get_dialog_by_id_with_relationships(
             dialog_id, session
         )
@@ -60,17 +66,26 @@ class DialogService:
         await DialogCRUD.set_last_message(dialog, last_message, session)
 
     @staticmethod
-    async def get_dialog_media(
-        user_id: UUID,
+    async def delete_dialog(
+        user: Users,
         dialog_id: UUID,
-        media_type: AvailableMediaType,
-        page: int,
-        limit: int,
         session: AsyncSession,
-    ) -> MediaResponse:
-        """Получение медиа диалога (в разработке)"""
-        # TODO: Реализовать логику получения медиа для диалогов
-        return MediaResponse(items=[], total=0, page=page, limit=limit)
+    ) -> DeleteDialogResponse:
+        """Удаление диалога вместе со всеми сообщениями и файлами (любой собеседник)"""
+        from src.services.chat_service import ChatService
+
+        await DialogService.check_user_is_dialog_interlocutor(
+            user.id, dialog_id, session
+        )
+        deleted_messages = await ChatService.purge_chat_messages(
+            chat_id=dialog_id,
+            chat_type=ChatType.DIALOGS,
+            session=session,
+        )
+        await DialogCRUD.delete_dialog(dialog_id, session)
+        return DeleteDialogResponse(
+            dialog_id=dialog_id, deleted_messages=deleted_messages
+        )
 
     @staticmethod
     async def get_dialogs_by_user(
@@ -130,6 +145,5 @@ class DialogService:
         )
         return DialogDetailResponse.model_validate(response)
 
-    # TODO:
-    # Удаление
-    # Получение всей инфы
+    # Информация о диалоге - это профиль собеседника (UserService),
+    # а собственное имя собеседника (контакт) - будущий сервис контактов

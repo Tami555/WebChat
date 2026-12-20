@@ -1,9 +1,10 @@
-from sqlalchemy import select, or_, and_
+from sqlalchemy import select, or_, and_, delete, func
 from sqlalchemy.orm import joinedload
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
 
 from src.models import Dialogs, Messages
+from src.schemas.enums import MessageType
 
 
 class DialogCRUD:
@@ -78,6 +79,13 @@ class DialogCRUD:
         )
         dialog = await session.scalar(stmt)
         return dialog
+
+    @staticmethod
+    async def delete_dialog(dialog_id: UUID, session: AsyncSession) -> None:
+        """Удаление диалога"""
+        stmt = delete(Dialogs).where(Dialogs.id == dialog_id)
+        await session.execute(stmt)
+        await session.commit()
 
     @staticmethod
     async def set_last_message(

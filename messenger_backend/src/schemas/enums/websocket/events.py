@@ -18,6 +18,9 @@ class WebSocketEventType(PyEnum):
     MESSAGE_DELETED = "message_deleted"  # Сообщение удалено
     SYSTEM_MESSAGE_CREATED = "system_message_created"  # Новое системное сообщение
 
+    # События диалогов
+    DIALOG_DELETED = "dialog_deleted"  # Диалог удален собеседником
+
     # События групп (рассылаются участникам)
     GROUP_CREATED = "group_created"
     GROUP_UPDATED = "group_updated"
