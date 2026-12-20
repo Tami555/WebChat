@@ -16,6 +16,10 @@ from src.schemas import (
     TypingCommandData,
     JoinChatCommandData,
     MessageIdRequest,
+    DialogIdRequest,
+    DeleteDialogCommandData,
+    DeleteDialogResponse,
+    DialogDeletedEventData,
     MessageDeleteCommandData,
     DeleteChatMessagesCommandData,
     DeleteMessageResponse,
@@ -357,3 +361,42 @@ class TestMessageResponseSchemas:
         assert len(page.items) == 1
         assert page.has_more_before is True
         assert page.has_more_after is False
+
+
+class TestDialogSchemas:
+    """Тесты схем удаления диалога"""
+
+    def test_dialog_id_request(self):
+        """Тест: DialogIdRequest принимает UUID и отклоняет остальное"""
+        dialog_id = uuid4()
+
+        assert DialogIdRequest(dialog_id=dialog_id).dialog_id == dialog_id
+        with pytest.raises(ValidationError):
+            DialogIdRequest(dialog_id="123")
+        with pytest.raises(ValidationError):
+            DialogIdRequest()
+
+    def test_delete_dialog_command_is_dialog_id_request(self):
+        """Тест: команда dialog_delete - это DialogIdRequest (одно поле dialog_id)"""
+        dialog_id = uuid4()
+
+        command = DeleteDialogCommandData(dialog_id=dialog_id)
+
+        assert isinstance(command, DialogIdRequest)
+        assert command.model_dump() == {"dialog_id": dialog_id}
+
+    def test_delete_dialog_response_requires_counter(self):
+        """Тест: ответ на удаление диалога обязательно содержит deleted_messages"""
+        assert DeleteDialogResponse(dialog_id=uuid4(), deleted_messages=2).deleted_messages == 2
+        with pytest.raises(ValidationError):
+            DeleteDialogResponse(dialog_id=uuid4())
+
+    def test_dialog_deleted_event_data(self):
+        """Тест: данные события содержат dialog_id и username удалившего"""
+        dialog_id = uuid4()
+
+        event = DialogDeletedEventData(dialog_id=dialog_id, deleted_by="tanya")
+
+        assert event.model_dump() == {"dialog_id": dialog_id, "deleted_by": "tanya"}
+        with pytest.raises(ValidationError):
+            DialogDeletedEventData(dialog_id=dialog_id)

@@ -818,19 +818,43 @@ class TestChats:
                 assert data.items == []
 
         class TestDialog:
-            """Тесты для диалогов"""
+            """Тесты для диалогов (идентично группам)"""
+
+            @staticmethod
+            async def add_media(test_db, sender, dialog, message_type, names):
+                """Создаёт в диалоге сообщения с файлами указанного типа"""
+                for name in names:
+                    await create_message(
+                        test_db,
+                        sender,
+                        dialog=dialog,
+                        content=None,
+                        message_type=message_type,
+                        file_url=f"/test/{name}",
+                    )
 
             @pytest.mark.asyncio
-            async def test_get_dialog_media_empty(
+            async def test_get_dialog_media_newest_first(
                 self,
+                created_user_1,
                 auth_client_user_2,
                 created_dialog_user1_user2,
+                test_db,
             ):
-                """Тест: медиа диалога пока не реализованы - всегда пустой список
-
-                TODO: когда появится логика медиа в диалогах, заменить на реальные проверки
-                """
+                """Тест: медиа идут от новых к старым"""
                 from src.schemas import MediaResponse
+
+                now = datetime.now()
+                for index, name in enumerate(["old.jpg", "middle.jpg", "new.jpg"]):
+                    await create_message(
+                        test_db,
+                        created_user_1,
+                        dialog=created_dialog_user1_user2,
+                        content=None,
+                        message_type=MessageType.IMAGE,
+                        file_url=f"/test/{name}",
+                        created_at=now - timedelta(minutes=10 - index),
+                    )
 
                 response = await auth_client_user_2.get(
                     TestChats.get_media_url(created_dialog_user1_user2.id),
@@ -838,8 +862,115 @@ class TestChats:
                 )
                 data = HttpAssertions.assert_success_response(response, MediaResponse)
 
-                assert data.total == 0
-                assert data.items == []
+                assert data.items == [
+                    "/test/new.jpg",
+                    "/test/middle.jpg",
+                    "/test/old.jpg",
+                ]
+
+            @pytest.mark.asyncio
+            async def test_get_dialog_media_both_interlocutors_see_the_same(
+                self,
+                created_user_1,
+                auth_client_user_1,
+                auth_client_user_2,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: оба собеседника видят одни и те же медиа диалога"""
+                from src.schemas import MediaResponse
+
+                await TestChats.TestGetChatMedia.TestDialog.add_media(
+                    test_db,
+                    created_user_1,
+                    created_dialog_user1_user2,
+                    MessageType.IMAGE,
+                    ["a.jpg", "b.jpg"],
+                )
+                params = {"chat_type": ChatType.DIALOGS, "type": "image"}
+                url = TestChats.get_media_url(created_dialog_user1_user2.id)
+
+                first = await auth_client_user_1.get(url, params=params)
+                second = await auth_client_user_2.get(url, params=params)
+
+                assert (
+                    HttpAssertions.assert_success_response(first, MediaResponse).items
+                    == HttpAssertions.assert_success_response(second, MediaResponse).items
+                )
+
+            @pytest.mark.asyncio
+            async def test_get_dialog_media_does_not_include_other_dialogs(
+                self,
+                created_user_1,
+                auth_client_user_2,
+                created_dialog_user1_user2,
+                created_dialog_user1_user3,
+                test_db,
+            ):
+                """Тест: медиа другого диалога в выдачу не попадают"""
+                from src.schemas import MediaResponse
+
+                add = TestChats.TestGetChatMedia.TestDialog.add_media
+                await add(
+                    test_db,
+                    created_user_1,
+                    created_dialog_user1_user2,
+                    MessageType.IMAGE,
+                    ["mine.jpg"],
+                )
+                await add(
+                    test_db,
+                    created_user_1,
+                    created_dialog_user1_user3,
+                    MessageType.IMAGE,
+                    ["other.jpg"],
+                )
+
+                response = await auth_client_user_2.get(
+                    TestChats.get_media_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS, "type": "image"},
+                )
+                data = HttpAssertions.assert_success_response(response, MediaResponse)
+
+                assert data.items == ["/test/mine.jpg"]
+
+            @pytest.mark.asyncio
+            async def test_get_dialog_media_not_interlocutor(
+                self,
+                created_user_1,
+                auth_client_user_3,
+                created_dialog_user1_user2,
+                test_db,
+            ):
+                """Тест: посторонний не может получить медиа чужого диалога -> 403"""
+                await TestChats.TestGetChatMedia.TestDialog.add_media(
+                    test_db,
+                    created_user_1,
+                    created_dialog_user1_user2,
+                    MessageType.IMAGE,
+                    ["secret.jpg"],
+                )
+
+                response = await auth_client_user_3.get(
+                    TestChats.get_media_url(created_dialog_user1_user2.id),
+                    params={"chat_type": ChatType.DIALOGS, "type": "image"},
+                )
+
+                HttpAssertions.assert_error_response(
+                    response=response,
+                    expected_message="Вы не являетесь участником данного диалога",
+                    expected_status=403,
+                )
+
+            @pytest.mark.asyncio
+            async def test_get_dialog_media_not_found(self, auth_client_user_1):
+                """Тест: несуществующий диалог -> 404"""
+                response = await auth_client_user_1.get(
+                    TestChats.get_media_url(uuid4()),
+                    params={"chat_type": ChatType.DIALOGS, "type": "image"},
+                )
+
+                HttpAssertions.assert_not_found_error(response, "Диалог не найден")
 
         class TestCommon:
             """Общие тесты для всех чатов"""

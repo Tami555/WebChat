@@ -170,3 +170,23 @@ class TestDeleteEventFrames:
             "deleted_by": "tanya",
         }
         json.dumps(frame)
+
+
+class TestDialogDeletedFrame:
+    """Тест кадра события удаления диалога"""
+
+    def test_dialog_deleted_frame(self):
+        """Тест: кадр dialog_deleted сериализуется (UUID -> строка), формат единый"""
+        from src.schemas import DialogDeletedEventData
+
+        dialog_id = uuid4()
+        data = DialogDeletedEventData(dialog_id=dialog_id, deleted_by="tanya")
+
+        frame = WebSocketEvent(type=WebSocketEventType.DIALOG_DELETED, data=data).to_dict()
+
+        assert frame == {
+            "type": "dialog_deleted",
+            "request_id": None,
+            "data": {"dialog_id": str(dialog_id), "deleted_by": "tanya"},
+        }
+        json.dumps(frame)
