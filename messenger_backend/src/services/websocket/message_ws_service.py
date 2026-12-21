@@ -72,7 +72,11 @@ class MessageWsService:
 
         event = WebSocketEvent(
             type=E.MESSAGE_CREATED,
-            data=MessageCreatedEventData(**created_message.model_dump()),
+            data=MessageCreatedEventData(
+                **created_message.model_dump(),
+                chat_id=message_data.chat_id,
+                chat_type=message_data.chat_type,
+            ),
         )
         result = await Broadcaster.to_chat(
             message_data.chat_id,
@@ -127,7 +131,9 @@ class MessageWsService:
         )
         event = WebSocketEvent(
             type=E.MESSAGE_UPDATED,
-            data=MessageUpdatedEventData(**message_response.model_dump()),
+            data=MessageUpdatedEventData(
+                **message_response.model_dump(), chat_type=chat_type
+            ),
         )
         await Broadcaster.to_chat(
             chat_id,
@@ -171,7 +177,11 @@ class MessageWsService:
         )
         event = WebSocketEvent(
             type=E.SYSTEM_MESSAGE_CREATED,
-            data=SystemMessageCreatedEventData(**created_message.model_dump()),
+            data=SystemMessageCreatedEventData(
+                **created_message.model_dump(),
+                chat_id=system_message_data.chat_id,
+                chat_type=system_message_data.chat_type,
+            ),
         )
         await Broadcaster.to_chat(
             system_message_data.chat_id,
