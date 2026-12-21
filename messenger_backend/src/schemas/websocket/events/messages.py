@@ -1,4 +1,5 @@
 from src.schemas import (
+    ChatRequest,
     MessageResponse,
     MessageUpdateResponse,
     SystemMessageResponse,
@@ -6,11 +7,11 @@ from src.schemas import (
 )
 
 
-class MessageCreatedEventData(MessageResponse):
+class MessageCreatedEventData(MessageResponse, ChatRequest):
     """Событие создания сообщения"""
 
 
-class MessageUpdatedEventData(MessageUpdateResponse):
+class MessageUpdatedEventData(MessageUpdateResponse, ChatRequest):
     """Событие изменения сообщения"""
 
 
@@ -18,5 +19,5 @@ class MessageDeletedEventData(DeleteMessageResponse):
     """Событие удаления сообщения"""
 
 
-class SystemMessageCreatedEventData(SystemMessageResponse):
+class SystemMessageCreatedEventData(SystemMessageResponse, ChatRequest):
     """Событие создания системного сообщения"""

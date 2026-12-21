@@ -60,7 +60,7 @@ class TestMessageCreate:
 
         # собеседник получает то же сообщение событием, отправитель - только ack
         event = WsAssertions.assert_event(ws_user_2.ws, "message_created")
-        assert event == data
+        assert event == {"chat_id": event.get("chat_id"), "chat_type": event.get("chat_type"), **data}
         WsAssertions.assert_no_event(ws_user_1.ws, "message_created")
 
     async def test_create_message_in_group_reaches_all_members(
@@ -409,6 +409,7 @@ class TestMessageUpdate:
             )
             assert updated.is_edited is True
         # собеседник получает те же изменения событием
+        data["chat_type"] = ChatType.DIALOGS
         assert WsAssertions.assert_event(ws_user_2.ws, "message_updated") == data
         WsAssertions.assert_no_event(ws_user_1.ws, "message_updated")
 
